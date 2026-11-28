@@ -477,7 +477,12 @@ async def create_order(
     )
     db.commit()
 
-    loaded = db.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order.id))
+    loaded = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order.id)
+        .execution_options(populate_existing=True)
+    )
     await floor_ws_manager.broadcast("order_created", session_id=order.session_id)
     if low_stock_alerts:
         await floor_ws_manager.broadcast("low_stock", payload={"items": low_stock_alerts})
@@ -525,6 +530,11 @@ async def void_order(
     )
     db.commit()
 
-    loaded = db.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order.id))
+    loaded = db.scalar(
+        select(Order)
+        .options(selectinload(Order.items))
+        .where(Order.id == order.id)
+        .execution_options(populate_existing=True)
+    )
     await floor_ws_manager.broadcast("order_voided", session_id=order.session_id)
     return _serialize_order(loaded)

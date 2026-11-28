@@ -113,6 +113,7 @@ def list_devices(
             GamingSession.tenant_id == user.tenant_id,
             GamingSession.status.in_(["active", "paused"]),
         )
+        .execution_options(populate_existing=True)
     ).all()
 
     by_device = {s.device_id: s for s in active_sessions}

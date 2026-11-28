@@ -44,6 +44,7 @@ def _load_session(db: Session, tenant_id: str, session_id: str, lock: bool = Fal
             selectinload(GamingSession.orders).selectinload(Order.items),
         )
         .where(GamingSession.id == session_id, GamingSession.tenant_id == tenant_id)
+        .execution_options(populate_existing=True)
     )
     if lock:
         stmt = stmt.with_for_update()
