@@ -1,12 +1,15 @@
 """Devices CRUD and live floor status endpoints."""
 
-from fastapi import APIRouter, Depends
+import io
+
+import segno
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models.core import Tenant, User
-from app.models.gaming import Device
+from app.models.gaming import Device, new_qr_token
 from app.models.gaming import Session as GamingSession
 from app.models.pos import Order
 from app.realtime import floor_ws_manager
@@ -49,6 +52,8 @@ def serialize_session_detail(db: Session, session: GamingSession, rounding_minut
         SessionOrderOut(
             id=o.id,
             status=o.status,
+            source=o.source,
+            customer_note=o.customer_note,
             total_amount=o.total_amount,
             created_at=o.created_at,
             items=[
@@ -129,6 +134,7 @@ def list_devices(
                 rate_multi=d.rate_multi,
                 rate_match=d.rate_match,
                 status=d.status,
+                qr_token=d.qr_token,
                 sort_order=d.sort_order,
                 active_session=serialize_session_detail(db, sess, rounding) if sess else None,
             )
@@ -179,6 +185,7 @@ async def create_device(
         rate_multi=device.rate_multi,
         rate_match=device.rate_match,
         status=device.status,
+        qr_token=device.qr_token,
         sort_order=device.sort_order,
         active_session=None,
     )
@@ -225,6 +232,64 @@ async def update_device(
         rate_multi=device.rate_multi,
         rate_match=device.rate_match,
         status=device.status,
+        qr_token=device.qr_token,
+        sort_order=device.sort_order,
+        active_session=None,
+    )
+
+
+@router.get("/{device_id}/qr.svg")
+def get_device_qr_svg(
+    device_id: str,
+    request: Request,
+    origin: str | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    device = db.scalar(select(Device).where(Device.id == device_id, Device.tenant_id == user.tenant_id))
+    if not device:
+        raise api_error(404, "DEVICE_NOT_FOUND", "الجهاز غير موجود", "Device not found")
+
+    base = (origin or str(request.base_url)).rstrip("/")
+    target_url = f"{base}/order/{device.qr_token}"
+    qr = segno.make_qr(target_url)
+    buf = io.BytesIO()
+    qr.save(buf, kind="svg", scale=8, border=2, xmldecl=False)
+    return Response(content=buf.getvalue(), media_type="image/svg+xml")
+
+
+@router.post("/{device_id}/regenerate-qr", response_model=DeviceFloorOut)
+async def regenerate_device_qr(
+    device_id: str,
+    user: User = Depends(require_roles("owner", "manager")),
+    db: Session = Depends(get_db),
+) -> DeviceFloorOut:
+    device = db.scalar(select(Device).where(Device.id == device_id, Device.tenant_id == user.tenant_id))
+    if not device:
+        raise api_error(404, "DEVICE_NOT_FOUND", "الجهاز غير موجود", "Device not found")
+
+    device.qr_token = new_qr_token()
+    write_audit_log(
+        db,
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        action="device_qr_regenerated",
+        entity_type="device",
+        entity_id=device.id,
+        payload={"device_name": device.name},
+    )
+    db.commit()
+    db.refresh(device)
+    await floor_ws_manager.broadcast("device_updated", device_id=device.id)
+    return DeviceFloorOut(
+        id=device.id,
+        name=device.name,
+        device_type=device.device_type,
+        rate_single=device.rate_single,
+        rate_multi=device.rate_multi,
+        rate_match=device.rate_match,
+        status=device.status,
+        qr_token=device.qr_token,
         sort_order=device.sort_order,
         active_session=None,
     )

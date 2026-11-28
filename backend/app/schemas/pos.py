@@ -122,6 +122,8 @@ class OrderOut(BaseModel):
     session_id: str | None
     idempotency_key: str
     order_type: str
+    source: str = "staff"
+    customer_note: str | None = None
     payment_method: str | None
     status: str
     total_amount: Decimal
@@ -134,3 +136,58 @@ class OrderOut(BaseModel):
 
 class VoidOrderRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=500)
+
+
+class PublicMenuItemOut(BaseModel):
+    id: str
+    category_id: str
+    name_ar: str
+    name_en: str
+    price: Decimal
+
+
+class PublicOrderItemOut(BaseModel):
+    id: str
+    menu_item_id: str
+    item_name_snapshot: str
+    qty: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class PublicSessionOrderOut(BaseModel):
+    id: str
+    status: str
+    source: str
+    customer_note: str | None
+    total_amount: Decimal
+    created_at: datetime
+    items: list[PublicOrderItemOut]
+
+
+class PublicQrContextOut(BaseModel):
+    cafe_name: str
+    currency: str
+    device_id: str
+    device_name: str
+    device_type: str
+    has_active_session: bool
+    session_status: str | None = None
+    started_at: datetime | None = None
+    gaming_total: Decimal = Decimal("0.00")
+    orders_total: Decimal = Decimal("0.00")
+    grand_total: Decimal = Decimal("0.00")
+    categories: list[MenuCategoryOut]
+    items: list[PublicMenuItemOut]
+    session_orders: list[PublicSessionOrderOut]
+
+
+class PublicOrderItemIn(BaseModel):
+    menu_item_id: str
+    qty: int = Field(ge=1, le=20)
+
+
+class PublicQrOrderRequest(BaseModel):
+    items: list[PublicOrderItemIn] = Field(min_length=1)
+    customer_note: str | None = Field(default=None, max_length=250)
+    idempotency_key: str | None = Field(default=None, min_length=4, max_length=128)

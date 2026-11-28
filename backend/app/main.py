@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.database import SessionLocal
 from app.realtime import floor_ws_manager
-from app.routers import auth, devices, finance, health, pos, reports, sessions, shifts
+from app.routers import auth, devices, finance, health, pos, public_qr, reports, sessions, shifts
 from app.seed import seed_demo_data
 
 
@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(devices.router)
     app.include_router(sessions.router)
     app.include_router(pos.router)
+    app.include_router(public_qr.router)
     app.include_router(shifts.router)
     app.include_router(finance.router)
     app.include_router(reports.router)

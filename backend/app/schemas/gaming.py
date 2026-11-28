@@ -56,6 +56,8 @@ class SessionOrderItemOut(BaseModel):
 class SessionOrderOut(BaseModel):
     id: str
     status: str
+    source: str = "staff"
+    customer_note: str | None = None
     total_amount: Decimal
     created_at: datetime
     items: list[SessionOrderItemOut]
@@ -92,6 +94,7 @@ class DeviceFloorOut(BaseModel):
     rate_multi: Decimal
     rate_match: Decimal
     status: str
+    qr_token: str
     sort_order: int
     active_session: SessionDetailOut | None = None
 
