@@ -1,7 +1,6 @@
 """Shift open, blind shift status, and cash drawer reconciliation closing endpoints."""
 
 from datetime import datetime, timezone
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select

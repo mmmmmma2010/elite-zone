@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.database import SessionLocal
 from app.realtime import floor_ws_manager
-from app.routers import auth, devices, finance, health, pos, reports, sessions
+from app.routers import auth, devices, finance, health, pos, reports, sessions, shifts
 from app.seed import seed_demo_data
 
 

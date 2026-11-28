@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
 DeviceType = Literal["PS5", "PS4", "VIP", "PC", "BILLIARDS"]
 DeviceStatus = Literal["available", "occupied", "maintenance"]
 BillingMode = Literal["open", "timed", "match"]

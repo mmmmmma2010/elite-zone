@@ -3,10 +3,9 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
-
-from fastapi import APIRouter, Depends
 
 from app.database import get_db
 from app.models.core import Tenant, User
@@ -27,7 +26,11 @@ from app.schemas.gaming import (
 )
 from app.security import get_current_user, require_roles
 from app.services.audit import api_error, write_audit_log
-from app.services.billing import calculate_segment_subtotal, calculate_session_totals, quantize_money
+from app.services.billing import (
+    calculate_segment_subtotal,
+    calculate_session_totals,
+    quantize_money,
+)
 from app.services.shifts import require_open_shift
 
 router = APIRouter(prefix="/api/v1/sessions", tags=["sessions"])

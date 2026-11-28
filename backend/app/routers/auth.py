@@ -17,7 +17,13 @@ from app.schemas.auth import (
     UserOut,
     UserUpdate,
 )
-from app.security import create_access_token, get_current_user, hash_password, require_roles, verify_password
+from app.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    require_roles,
+    verify_password,
+)
 from app.services.audit import api_error, write_audit_log
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])

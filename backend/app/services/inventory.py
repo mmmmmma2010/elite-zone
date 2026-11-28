@@ -5,7 +5,14 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.pos import InventoryItem, MenuItem, Order, OrderItem, RecipeIngredient, StockMovement
+from app.models.pos import (
+    InventoryItem,
+    MenuItem,
+    Order,
+    OrderItem,
+    RecipeIngredient,
+    StockMovement,
+)
 from app.services.billing import quantize_money
 
 

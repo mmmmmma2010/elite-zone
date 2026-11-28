@@ -2,7 +2,7 @@
 
 import math
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.gaming import Session as GamingSession
 from app.models.gaming import SessionSegment
