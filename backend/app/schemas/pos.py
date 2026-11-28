@@ -1,0 +1,136 @@
+"""Pydantic schemas for cafeteria menu, recipes, inventory, and idempotent POS orders."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class RecipeIngredientIn(BaseModel):
+    inventory_item_id: str
+    qty_required: Decimal = Field(gt=0)
+
+
+class RecipeIngredientOut(BaseModel):
+    inventory_item_id: str
+    name_ar: str
+    name_en: str
+    unit: str
+    qty_required: Decimal
+    unit_cost: Decimal
+
+
+class MenuCategoryOut(BaseModel):
+    id: str
+    name_ar: str
+    name_en: str
+    sort_order: int
+
+    model_config = {"from_attributes": True}
+
+
+class MenuItemOut(BaseModel):
+    id: str
+    category_id: str
+    name_ar: str
+    name_en: str
+    price: Decimal
+    unit_cogs: Decimal
+    profit_margin: Decimal
+    is_active: bool
+    recipe_ingredients: list[RecipeIngredientOut]
+
+
+class MenuCatalogOut(BaseModel):
+    categories: list[MenuCategoryOut]
+    items: list[MenuItemOut]
+
+
+class MenuItemCreate(BaseModel):
+    category_id: str
+    name_ar: str = Field(min_length=1, max_length=100)
+    name_en: str = Field(min_length=1, max_length=100)
+    price: Decimal = Field(ge=0)
+    is_active: bool = True
+    recipe_ingredients: list[RecipeIngredientIn] = Field(default_factory=list)
+
+
+class MenuItemUpdate(BaseModel):
+    category_id: str | None = None
+    name_ar: str | None = Field(default=None, min_length=1, max_length=100)
+    name_en: str | None = Field(default=None, min_length=1, max_length=100)
+    price: Decimal | None = Field(default=None, ge=0)
+    is_active: bool | None = None
+    recipe_ingredients: list[RecipeIngredientIn] | None = None
+
+
+class InventoryItemOut(BaseModel):
+    id: str
+    name_ar: str
+    name_en: str
+    unit: Literal["pcs", "g", "ml"]
+    current_qty: Decimal
+    min_threshold: Decimal
+    unit_cost: Decimal
+    is_low_stock: bool
+    updated_at: datetime
+
+
+class InventoryItemCreate(BaseModel):
+    name_ar: str = Field(min_length=1, max_length=100)
+    name_en: str = Field(min_length=1, max_length=100)
+    unit: Literal["pcs", "g", "ml"]
+    current_qty: Decimal = Field(default=Decimal("0.00"), ge=0)
+    min_threshold: Decimal = Field(default=Decimal("0.00"), ge=0)
+    unit_cost: Decimal = Field(default=Decimal("0.00"), ge=0)
+
+
+class InventoryAdjustRequest(BaseModel):
+    movement_type: Literal["purchase", "adjustment"]
+    qty_delta: Decimal
+    new_unit_cost: Decimal | None = Field(default=None, ge=0)
+    reason: str = Field(min_length=2, max_length=500)
+
+
+class OrderItemIn(BaseModel):
+    menu_item_id: str
+    qty: int = Field(ge=1, le=100)
+
+
+class CreateOrderRequest(BaseModel):
+    order_type: Literal["session", "takeaway"]
+    session_id: str | None = None
+    payment_method: Literal["cash", "wallet", "card"] | None = None
+    idempotency_key: str | None = Field(default=None, min_length=4, max_length=128)
+    items: list[OrderItemIn] = Field(min_length=1)
+
+
+class OrderItemOut(BaseModel):
+    id: str
+    menu_item_id: str
+    item_name_snapshot: str
+    qty: int
+    unit_price: Decimal
+    unit_cogs: Decimal
+    line_total: Decimal
+
+
+class OrderOut(BaseModel):
+    id: str
+    shift_id: str
+    session_id: str | None
+    idempotency_key: str
+    order_type: str
+    payment_method: str | None
+    status: str
+    total_amount: Decimal
+    total_cogs: Decimal
+    void_reason: str | None
+    created_at: datetime
+    items: list[OrderItemOut]
+    low_stock_alerts: list[dict] = Field(default_factory=list)
+
+
+class VoidOrderRequest(BaseModel):
+    reason: str = Field(min_length=2, max_length=500)
