@@ -268,13 +268,25 @@ export function SessionDetailModal({
             <div className="space-y-1 max-h-24 overflow-y-auto text-xs">
               {session.orders
                 .filter((o) => o.status === "confirmed")
-                .flatMap((o) => o.items)
+                .flatMap((o) =>
+                  o.items.map((item) => ({
+                    ...item,
+                    isQr: o.source === "qr",
+                    note: o.customer_note,
+                  }))
+                )
                 .map((item) => (
-                  <div key={item.id} className="flex justify-between text-slate-300">
-                    <span>
+                  <div key={item.id} className="flex justify-between items-center text-slate-300 gap-2">
+                    <span className="truncate">
+                      {item.isQr && (
+                        <span className="me-1.5 px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                          QR
+                        </span>
+                      )}
                       {item.qty}× {item.item_name_snapshot}
+                      {item.note ? <span className="text-amber-300 ms-1">({item.note})</span> : null}
                     </span>
-                    <span>{formatMoney(item.line_total, currency, lang)}</span>
+                    <span className="shrink-0">{formatMoney(item.line_total, currency, lang)}</span>
                   </div>
                 ))}
             </div>

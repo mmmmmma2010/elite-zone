@@ -1,19 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, Settings as SettingsIcon } from "lucide-react";
+import { Plus, QrCode, Settings as SettingsIcon } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
+import { DeviceQrModal } from "../components/DeviceQrModal";
 import { getT } from "../i18n/translations";
 import type { DeviceFloor, Lang, User, UserRole } from "../types";
 import { formatMoney } from "../utils/format";
 
 interface SettingsPageProps {
   devices: DeviceFloor[];
+  cafeName: string;
   currency: string;
   lang: Lang;
   onRefresh: () => void;
 }
 
-export function SettingsPage({ devices, currency, lang, onRefresh }: SettingsPageProps) {
+export function SettingsPage({ devices, cafeName, currency, lang, onRefresh }: SettingsPageProps) {
   const t = getT(lang);
+  const [qrTargetId, setQrTargetId] = useState<string | null>(null);
+  const qrTarget = devices.find((d) => d.id === qrTargetId) ?? null;
   const [users, setUsers] = useState<User[]>([]);
   const [devName, setDevName] = useState("");
   const [devType, setDevType] = useState<DeviceFloor["device_type"]>("PS5");
@@ -113,11 +117,21 @@ export function SettingsPage({ devices, currency, lang, onRefresh }: SettingsPag
         </form>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
           {devices.map((d) => (
-            <div key={d.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
-              <div className="font-bold text-white">{d.name} ({d.device_type})</div>
-              <div className="text-slate-400 mt-1">
-                {formatMoney(d.rate_single, currency, lang)} / {formatMoney(d.rate_multi, currency, lang)}
+            <div key={d.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex items-start justify-between gap-2">
+              <div>
+                <div className="font-bold text-white">{d.name} ({d.device_type})</div>
+                <div className="text-slate-400 mt-1">
+                  {formatMoney(d.rate_single, currency, lang)} / {formatMoney(d.rate_multi, currency, lang)}
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setQrTargetId(d.id)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-cyan-300 border border-slate-700"
+                title={t("showQr")}
+              >
+                <QrCode className="w-4 h-4" />
+              </button>
             </div>
           ))}
         </div>
@@ -152,6 +166,17 @@ export function SettingsPage({ devices, currency, lang, onRefresh }: SettingsPag
           ))}
         </div>
       </div>
+
+      {qrTarget && (
+        <DeviceQrModal
+          device={qrTarget}
+          cafeName={cafeName}
+          userRole="owner"
+          lang={lang}
+          onClose={() => setQrTargetId(null)}
+          onRegenerated={onRefresh}
+        />
+      )}
     </div>
   );
 }

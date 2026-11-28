@@ -253,8 +253,18 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
               {orders.map((ord) => (
                 <tr key={ord.id}>
                   <td className="py-2.5 font-mono text-slate-400">{ord.id.slice(0, 8)}</td>
-                  <td className="py-2.5">{ord.order_type}</td>
-                  <td className="py-2.5">{ord.items.map((i) => `${i.qty}× ${i.item_name_snapshot}`).join(", ")}</td>
+                  <td className="py-2.5">
+                    {ord.order_type}
+                    {ord.source === "qr" && (
+                      <span className="ms-1.5 px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                        QR
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2.5">
+                    {ord.items.map((i) => `${i.qty}× ${i.item_name_snapshot}`).join(", ")}
+                    {ord.customer_note ? <div className="text-[11px] text-amber-300">"{ord.customer_note}"</div> : null}
+                  </td>
                   <td className="py-2.5 font-bold text-cyan-300">{formatMoney(ord.total_amount, currency, lang)}</td>
                   <td className="py-2.5">
                     <span

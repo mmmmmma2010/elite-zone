@@ -16,10 +16,13 @@
     visibility: hidden !important;
   }
   #thermal-receipt,
-  #thermal-receipt * {
+  #thermal-receipt *,
+  #qr-sticker-print,
+  #qr-sticker-print * {
     visibility: visible !important;
   }
-  #thermal-receipt {
+  #thermal-receipt,
+  #qr-sticker-print {
     position: fixed !important;
     inset: 0 !important;
     width: 80mm !important;

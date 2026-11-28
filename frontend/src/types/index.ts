@@ -57,6 +57,8 @@ export interface SessionOrderItem {
 export interface SessionOrder {
   id: string;
   status: string;
+  source?: "staff" | "qr";
+  customer_note?: string | null;
   total_amount: string;
   created_at: string;
   items: SessionOrderItem[];
@@ -93,6 +95,7 @@ export interface DeviceFloor {
   rate_multi: string;
   rate_match: string;
   status: "available" | "occupied" | "maintenance";
+  qr_token: string;
   sort_order: number;
   active_session: SessionDetail | null;
 }
@@ -143,6 +146,8 @@ export interface Order {
   session_id: string | null;
   idempotency_key: string;
   order_type: "session" | "takeaway";
+  source?: "staff" | "qr";
+  customer_note?: string | null;
   payment_method: string | null;
   status: "confirmed" | "voided";
   total_amount: string;
@@ -259,4 +264,29 @@ export interface AuditLog {
   reason: string | null;
   payload_json: string;
   created_at: string;
+}
+
+export interface PublicMenuItem {
+  id: string;
+  category_id: string;
+  name_ar: string;
+  name_en: string;
+  price: string;
+}
+
+export interface PublicQrContext {
+  cafe_name: string;
+  currency: string;
+  device_id: string;
+  device_name: string;
+  device_type: string;
+  has_active_session: boolean;
+  session_status: string | null;
+  started_at: string | null;
+  gaming_total: string;
+  orders_total: string;
+  grand_total: string;
+  categories: MenuCategory[];
+  items: PublicMenuItem[];
+  session_orders: SessionOrder[];
 }

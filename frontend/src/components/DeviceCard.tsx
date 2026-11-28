@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Gamepad2, Monitor, Pause, Play, Sparkles, Timer } from "lucide-react";
+import { Gamepad2, Monitor, Pause, Play, QrCode, Sparkles, Timer } from "lucide-react";
 import { getT } from "../i18n/translations";
 import type { DeviceFloor, Lang } from "../types";
 import { elapsedSecondsSince, formatDuration, formatMoney } from "../utils/format";
@@ -10,9 +10,10 @@ interface DeviceCardProps {
   lang: Lang;
   onStart: (device: DeviceFloor) => void;
   onManage: (device: DeviceFloor) => void;
+  onShowQr: (device: DeviceFloor) => void;
 }
 
-export function DeviceCard({ device, currency, lang, onStart, onManage }: DeviceCardProps) {
+export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr }: DeviceCardProps) {
   const t = getT(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const session = device.active_session;
@@ -59,8 +60,17 @@ export function DeviceCard({ device, currency, lang, onStart, onManage }: Device
             <h3 className="text-lg font-extrabold text-white mt-1.5">{device.name}</h3>
           </div>
 
-          <span
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onShowQr(device)}
+              title={t("showQr")}
+              className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-slate-700 transition"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+            </button>
+            <span
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
               device.status === "maintenance"
                 ? "bg-slate-700 text-slate-300"
                 : isExpired
@@ -81,7 +91,8 @@ export function DeviceCard({ device, currency, lang, onStart, onManage }: Device
                   : session
                     ? t("occupied")
                     : t("available")}
-          </span>
+            </span>
+          </div>
         </div>
 
         {session ? (

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DeviceCard } from "../components/DeviceCard";
+import { DeviceQrModal } from "../components/DeviceQrModal";
 import { ReceiptPrintModal } from "../components/ReceiptPrintModal";
 import { SessionDetailModal } from "../components/SessionDetailModal";
 import { StartSessionModal } from "../components/StartSessionModal";
@@ -33,9 +34,11 @@ export function FloorPage({
   const [filterType, setFilterType] = useState<string>("ALL");
   const [startTarget, setStartTarget] = useState<DeviceFloor | null>(null);
   const [manageTargetId, setManageTargetId] = useState<string | null>(null);
+  const [qrTargetId, setQrTargetId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SessionDetail | null>(null);
 
   const manageTarget = devices.find((d) => d.id === manageTargetId && d.active_session) ?? null;
+  const qrTarget = devices.find((d) => d.id === qrTargetId) ?? null;
 
   const occupiedCount = devices.filter((d) => d.status === "occupied").length;
   const availableCount = devices.filter((d) => d.status === "available").length;
@@ -92,6 +95,7 @@ export function FloorPage({
             lang={lang}
             onStart={setStartTarget}
             onManage={(d) => setManageTargetId(d.id)}
+            onShowQr={(d) => setQrTargetId(d.id)}
           />
         ))}
       </div>
@@ -137,6 +141,17 @@ export function FloorPage({
           currency={currency}
           lang={lang}
           onClose={() => setReceipt(null)}
+        />
+      )}
+
+      {qrTarget && (
+        <DeviceQrModal
+          device={qrTarget}
+          cafeName={cafeName}
+          userRole={userRole}
+          lang={lang}
+          onClose={() => setQrTargetId(null)}
+          onRegenerated={onRefresh}
         />
       )}
     </div>

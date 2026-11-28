@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { Bell, X } from "lucide-react";
 import { apiFetch, useFloorWebSocket } from "./api/client";
 import { Layout, type NavTab } from "./components/Layout";
 import { OpenCloseShiftModal } from "./components/OpenCloseShiftModal";
+import { getT } from "./i18n/translations";
 import { CustomersPage } from "./pages/CustomersPage";
 import { FloorPage } from "./pages/FloorPage";
+import { GuestQrOrderPage } from "./pages/GuestQrOrderPage";
 import { InventoryPage } from "./pages/InventoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PosPage } from "./pages/PosPage";
@@ -23,12 +26,46 @@ import type {
   User,
 } from "./types";
 
+function extractQrTokenFromPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const match = window.location.pathname.match(/^\/order\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+interface QrAlertBanner {
+  id: number;
+  deviceName: string;
+  itemsSummary: string;
+  note?: string | null;
+}
+
+function playNotificationBeep() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.18);
+  } catch {
+    // ignore audio restrictions
+  }
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("ar");
+  const guestQrToken = extractQrTokenFromPath();
   const [user, setUser] = useState<User | null>(null);
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
   const [activeShift, setActiveShift] = useState<ShiftBrief | null>(null);
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [checkingAuth, setCheckingAuth] = useState(!guestQrToken);
+  const [qrAlert, setQrAlert] = useState<QrAlertBanner | null>(null);
 
   const [tab, setTab] = useState<NavTab>("floor");
   const [showShiftModal, setShowShiftModal] = useState(false);
@@ -65,6 +102,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (guestQrToken) return;
     apiFetch<AuthResponse>("/api/v1/auth/me")
       .then((auth) => {
         setUser(auth.user);
@@ -76,9 +114,24 @@ export default function App() {
         setUser(null);
       })
       .finally(() => setCheckingAuth(false));
-  }, [loadWorkspaceData]);
+  }, [guestQrToken, loadWorkspaceData]);
 
-  useFloorWebSocket(Boolean(user), () => {
+  useFloorWebSocket(Boolean(user) && !guestQrToken, (evt) => {
+    if (evt.event === "qr_order_created" && evt.payload && typeof evt.payload === "object") {
+      const p = evt.payload as {
+        device_name?: string;
+        customer_note?: string | null;
+        items?: Array<{ name: string; qty: number }>;
+      };
+      const itemsSummary = (p.items || []).map((i) => `${i.qty}× ${i.name}`).join(", ");
+      setQrAlert({
+        id: Date.now(),
+        deviceName: p.device_name || "",
+        itemsSummary,
+        note: p.customer_note,
+      });
+      playNotificationBeep();
+    }
     loadWorkspaceData();
   });
 
@@ -98,6 +151,16 @@ export default function App() {
       setActiveShift(null);
     }
   };
+
+  if (guestQrToken) {
+    return (
+      <GuestQrOrderPage
+        qrToken={guestQrToken}
+        lang={lang}
+        onToggleLang={() => setLang((l) => (l === "ar" ? "en" : "ar"))}
+      />
+    );
+  }
 
   if (checkingAuth) {
     return (
@@ -132,6 +195,24 @@ export default function App() {
       onOpenShiftModal={() => setShowShiftModal(true)}
       onLogout={handleLogout}
     >
+      {qrAlert && (
+        <div className="mb-4 p-3.5 rounded-2xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm">
+            <Bell className="w-5 h-5 text-cyan-400 shrink-0 animate-bounce" />
+            <div>
+              <span className="font-extrabold text-cyan-300 me-2">
+                {getT(lang)("incomingQrOrder")} ({qrAlert.deviceName}):
+              </span>
+              <span>{qrAlert.itemsSummary}</span>
+              {qrAlert.note ? <span className="text-amber-300 ms-2">"{qrAlert.note}"</span> : null}
+            </div>
+          </div>
+          <button onClick={() => setQrAlert(null)} className="text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {tab === "floor" && (
         <FloorPage
           devices={devices}
@@ -185,6 +266,7 @@ export default function App() {
       {tab === "settings" && (
         <SettingsPage
           devices={devices}
+          cafeName={tenant.name}
           currency={tenant.currency}
           lang={lang}
           onRefresh={loadWorkspaceData}
