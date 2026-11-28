@@ -1,5 +1,6 @@
 """Gaming devices, sessions, and segmented billing models."""
 
+import secrets
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -14,6 +15,10 @@ if TYPE_CHECKING:
     from app.models.pos import Order
 
 
+def new_qr_token() -> str:
+    return secrets.token_urlsafe(16)
+
+
 class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_devices_tenant_name"),)
@@ -26,6 +31,7 @@ class Device(Base):
     rate_multi: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     rate_match: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="available")  # available|occupied|maintenance
+    qr_token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True, default=new_qr_token)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 

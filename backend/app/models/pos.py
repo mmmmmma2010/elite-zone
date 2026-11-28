@@ -104,10 +104,12 @@ class Order(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     shift_id: Mapped[str] = mapped_column(String(36), ForeignKey("shifts.id"), nullable=False, index=True)
     session_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("sessions.id"), nullable=True, index=True)
-    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
 
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     order_type: Mapped[str] = mapped_column(String(20), nullable=False)  # session | takeaway
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="staff")  # staff | qr
+    customer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     payment_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed")  # confirmed | voided
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
