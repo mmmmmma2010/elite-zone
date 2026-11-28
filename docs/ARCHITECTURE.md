@@ -123,6 +123,29 @@ sequenceDiagram
   API-->>O: Shows variance (-50.00 shortage / +20.00 surplus)
 ```
 
+### 2.4 Per-Device QR Guest Self-Ordering
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor G as Seated Player
+  participant QRUI as Guest Page (/order/:qr_token)
+  participant API as Public QR Router
+  participant DB as PostgreSQL
+  participant WS as /ws/floor Hub
+  actor C as Cashier Counter
+
+  G->>QRUI: Scans printed QR sticker on PS5-01
+  QRUI->>API: GET /api/v1/public/qr/{qr_token}
+  API->>DB: Verify qr_token, load active session + menu (no COGS/staff data)
+  API-->>QRUI: Returns room menu + live running receipt
+  G->>QRUI: Picks 2x Turkish Coffee + note, taps Confirm Order
+  QRUI->>API: POST /api/v1/public/qr/{qr_token}/orders (Idempotency-Key)
+  API->>DB: Lock active session, insert Order(source='qr'), deduct recipe stock
+  API-->>WS: Broadcast qr_order_created (device_name, items, note)
+  WS-->>C: Plays alert chime + shows banner + updates PS5-01 receipt
+```
+
 ---
 
 ## 3. Financial Math & Formulas

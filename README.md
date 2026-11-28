@@ -1,7 +1,7 @@
 # PS-Cafe-Pro
 
 **Arabic-First (RTL) Gaming Lounge, PlayStation Café & Cafeteria POS Management System**  
-*Built to eliminate revenue leakage ("قفل حنفية الخسارة") through server-authoritative timers, segmented Single/Multi/Match billing, idempotent cafeteria orders, recipe-based COGS inventory, blind cashier shift closing, and an immutable audit log.*
+*Built to eliminate revenue leakage ("قفل حنفية الخسارة") through server-authoritative timers, segmented Single/Multi/Match billing, per-device QR code self-ordering linked to live session receipts, idempotent cafeteria orders, recipe-based COGS inventory, blind cashier shift closing, and an immutable audit log.*
 
 ---
 
@@ -28,6 +28,7 @@ Full product and engineering documentation lives in [`docs/`](docs/):
    ```
 3. Open the app in your browser:
    - **Web App:** `http://localhost:8000/`
+   - **Guest QR Ordering (per device):** `http://localhost:8000/order/<qr_token>` (printable SVG QR stickers are available on every device card and in Settings)
    - **API Health:** `http://localhost:8000/api/v1/health`
    - **OpenAPI Docs:** `http://localhost:8000/docs`
 

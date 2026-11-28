@@ -1,8 +1,13 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { translations } from "../i18n/translations";
+import { GuestQrOrderPage } from "../pages/GuestQrOrderPage";
 import { LoginPage } from "../pages/LoginPage";
 import { formatDuration, formatMoney } from "../utils/format";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("PS-Cafe-Pro Frontend", () => {
   it("has complete Arabic and English translation keys", () => {
@@ -24,5 +29,36 @@ describe("PS-Cafe-Pro Frontend", () => {
     expect(screen.getByText("تسجيل الدخول للنظام")).toBeInTheDocument();
     expect(screen.getByText("صاحب المكان")).toBeInTheDocument();
     expect(screen.getByText("كاشير")).toBeInTheDocument();
+  });
+
+  it("renders GuestQrOrderPage with device menu and live session receipt", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        cafe_name: "PS-Cafe-Pro Arena",
+        currency: "EGP",
+        device_id: "dev-1",
+        device_name: "PS5 - 01",
+        device_type: "PS5",
+        has_active_session: true,
+        session_status: "active",
+        started_at: "2026-11-28T14:00:00Z",
+        gaming_total: "30.00",
+        orders_total: "25.00",
+        grand_total: "55.00",
+        categories: [{ id: "cat-1", name_ar: "مشروبات ساخنة", name_en: "Hot Drinks", sort_order: 1 }],
+        items: [{ id: "item-1", category_id: "cat-1", name_ar: "قهوة تركي", name_en: "Turkish Coffee", price: "25.00" }],
+        session_orders: [],
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    render(<GuestQrOrderPage qrToken="test-token" lang="ar" onToggleLang={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText("PS5 - 01")).toBeInTheDocument();
+    });
+    expect(screen.getByText("قهوة تركي")).toBeInTheDocument();
+    expect(screen.getByText(/55\.00 ج\.م/)).toBeInTheDocument();
   });
 });

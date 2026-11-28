@@ -33,9 +33,13 @@
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| `GET` | `/api/v1/devices` | Any Auth | Returns all devices ordered by `sort_order`, each with its active/paused session, segments, orders, and live server-calculated running total. |
+| `GET` | `/api/v1/devices` | Any Auth | Returns all devices ordered by `sort_order`, each with `qr_token`, active/paused session, segments, orders, and live running total. |
 | `POST` | `/api/v1/devices` | Owner | Creates a new gaming device/room with `rate_single`, `rate_multi`, `rate_match`. |
 | `PATCH` | `/api/v1/devices/{id}` | Owner | Updates device name, type, rates, or `maintenance` status (audit logged). |
+| `GET` | `/api/v1/devices/{id}/qr.svg` | Any Auth | Generates an `image/svg+xml` QR code encoding `{origin}/order/{qr_token}`. |
+| `POST` | `/api/v1/devices/{id}/regenerate-qr` | Manager, Owner | Rotates `qr_token` (invalidates old printed stickers) and writes `AuditLog`. |
+| `GET` | `/api/v1/public/qr/{qr_token}` | Public (Guest) | Returns device info, active menu (without COGS), active session status, and live running receipt. |
+| `POST` | `/api/v1/public/qr/{qr_token}/orders` | Public (Guest) | Header `Idempotency-Key`. Places a `source='qr'` order linked to the device's `active` session, deducts recipe stock, and broadcasts `qr_order_created`. |
 
 ---
 
@@ -100,4 +104,4 @@
 
 ## 7. WebSocket
 
-- `WS /ws/floor`: Emits live JSON events (`session_started`, `session_updated`, `session_transferred`, `session_closed`, `order_created`, `order_voided`, `low_stock`, `device_updated`) to connected counter/manager dashboards.
+- `WS /ws/floor`: Emits live JSON events (`session_started`, `session_updated`, `session_transferred`, `session_closed`, `order_created`, `qr_order_created`, `order_voided`, `low_stock`, `device_updated`) to connected counter/manager dashboards.

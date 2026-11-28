@@ -87,6 +87,11 @@ PlayStation cafés and gaming lounges commonly lose 15%–30% of net profit due 
 - **Owner/Manager Reports:** Date-range P&L summary (`gaming_revenue`, `cafeteria_revenue`, `discounts`, `net_revenue`, `cafeteria_cogs`, `expenses`, `net_profit`), per-device utilization & revenue, shift variance history, filterable immutable audit log, and UTF-8 BOM CSV export (Excel Arabic compatible).
 - **80mm Thermal Receipt:** Dedicated `@media print` receipt view showing café name, receipt ID, device & segment breakdown, café items, discount, grand total, payment method, cashier name, and timestamp.
 
+### FR-8: Per-Device QR Self-Ordering
+- Every gaming station/room has a unique URL-safe `qr_token` and a printable `80mm` SVG QR sticker (`GET /api/v1/devices/{id}/qr.svg`).
+- **Guest Mobile Flow (`/order/{qr_token}`):** Players scan the QR sticker with their phone (no login required) to view the active menu, submit drink/snack orders with optional preparation notes (`customer_note`), and inspect their live running session receipt (`gaming_total + orders_total = grand_total`).
+- **Session Linking & Safeguards:** Guest QR orders only succeed when the device has an `active` session, link automatically to `session.id`, deduct recipe inventory atomically, broadcast a real-time `qr_order_created` alert + audio chime to the cashier counter, and support `Idempotency-Key` deduplication and Owner/Manager QR token rotation (`regenerate-qr`).
+
 ---
 
 ## 4. Non-Functional Requirements
