@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import get_settings
 from app.database import Base, get_db
 from app.main import create_app
 from app.seed import seed_demo_data
@@ -35,6 +36,7 @@ def db_session(tmp_path: Path) -> Generator[Session, None, None]:
 @pytest.fixture()
 def client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
     monkeypatch.setenv("SEED_DEMO_DATA", "false")
+    get_settings.cache_clear()
     app = create_app()
 
     def override_get_db() -> Generator[Session, None, None]:
@@ -43,6 +45,7 @@ def client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generator[Te
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as c:
         yield c
+    get_settings.cache_clear()
 
 
 def login_as(client: TestClient, username: str, password: str) -> dict:
