@@ -1,0 +1,156 @@
+import { useEffect, useState } from "react";
+import { Gamepad2, Monitor, Pause, Play, Sparkles, Timer } from "lucide-react";
+import { getT } from "../i18n/translations";
+import type { DeviceFloor, Lang } from "../types";
+import { elapsedSecondsSince, formatDuration, formatMoney } from "../utils/format";
+
+interface DeviceCardProps {
+  device: DeviceFloor;
+  currency: string;
+  lang: Lang;
+  onStart: (device: DeviceFloor) => void;
+  onManage: (device: DeviceFloor) => void;
+}
+
+export function DeviceCard({ device, currency, lang, onStart, onManage }: DeviceCardProps) {
+  const t = getT(lang);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const session = device.active_session;
+
+  useEffect(() => {
+    if (!session || session.status !== "active") return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [session?.id, session?.status]);
+
+  const elapsedSec = session ? elapsedSecondsSince(session.started_at, nowMs) : 0;
+  const plannedSec = session?.planned_minutes ? session.planned_minutes * 60 : null;
+  const remainingSec = plannedSec !== null ? plannedSec - elapsedSec : null;
+  const isExpired = Boolean(session && session.status === "active" && remainingSec !== null && remainingSec <= 0);
+
+  const badgeColors: Record<string, string> = {
+    PS5: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
+    VIP: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+    PS4: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
+    PC: "bg-purple-500/20 text-purple-300 border-purple-500/30",
+    BILLIARDS: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+  };
+
+  const cardBorder =
+    device.status === "maintenance"
+      ? "border-slate-700/80 opacity-70"
+      : isExpired
+        ? "border-rose-500 shadow-[0_0_25px_rgba(244,63,94,0.2)] animate-pulse"
+        : session?.status === "paused"
+          ? "border-slate-500"
+          : session
+            ? "border-amber-500/60 bg-gradient-to-b from-[#161e31] to-[#131a2a]"
+            : "border-emerald-500/40 hover:border-emerald-400";
+
+  return (
+    <div className={`rounded-2xl bg-[#131a2a] border ${cardBorder} p-4 flex flex-col justify-between transition shadow-lg`}>
+      <div>
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${badgeColors[device.device_type] ?? badgeColors.PS4}`}>
+              {device.device_type === "VIP" ? <Sparkles className="w-3 h-3" /> : device.device_type === "PC" ? <Monitor className="w-3 h-3" /> : <Gamepad2 className="w-3 h-3" />}
+              {device.device_type}
+            </span>
+            <h3 className="text-lg font-extrabold text-white mt-1.5">{device.name}</h3>
+          </div>
+
+          <span
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+              device.status === "maintenance"
+                ? "bg-slate-700 text-slate-300"
+                : isExpired
+                  ? "bg-rose-500 text-white"
+                  : session?.status === "paused"
+                    ? "bg-slate-600 text-slate-100"
+                    : session
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                      : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+            }`}
+          >
+            {device.status === "maintenance"
+              ? t("maintenance")
+              : isExpired
+                ? t("expired")
+                : session?.status === "paused"
+                  ? t("paused")
+                  : session
+                    ? t("occupied")
+                    : t("available")}
+          </span>
+        </div>
+
+        {session ? (
+          <div className="space-y-2.5 my-3 p-3 rounded-xl bg-[#0b0f19]/90 border border-slate-800">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-400 flex items-center gap-1">
+                {session.status === "paused" ? <Pause className="w-3.5 h-3.5" /> : <Timer className="w-3.5 h-3.5 text-cyan-400" />}
+                {session.billing_mode === "match"
+                  ? t("modeMatch")
+                  : session.billing_mode === "timed"
+                    ? t("modeTimed")
+                    : t("modeOpen")}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">
+                {session.current_mode === "multi"
+                  ? t("multi")
+                  : session.current_mode === "match"
+                    ? `${session.segments.reduce((acc, s) => acc + (s.mode === "match" ? s.match_count : 0), 0)} ${t("match")}`
+                    : t("single")}
+              </span>
+            </div>
+
+            <div className="text-2xl font-mono font-extrabold tracking-wider text-center py-1 text-white">
+              {remainingSec !== null
+                ? `${remainingSec < 0 ? "-" : ""}${formatDuration(Math.abs(remainingSec))}`
+                : formatDuration(elapsedSec)}
+            </div>
+
+            <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800">
+              <span className="text-slate-400">{t("grandTotal")}:</span>
+              <span className="font-extrabold text-sm text-cyan-300">
+                {formatMoney(session.grand_total, currency, lang)}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="my-3 p-3 rounded-xl bg-[#0b0f19]/60 border border-slate-800/80 text-xs space-y-1.5 text-slate-400">
+            <div className="flex justify-between">
+              <span>{t("single")}:</span>
+              <span className="text-slate-200 font-semibold">{formatMoney(device.rate_single, currency, lang)}/h</span>
+            </div>
+            <div className="flex justify-between">
+              <span>{t("multi")}:</span>
+              <span className="text-slate-200 font-semibold">{formatMoney(device.rate_multi, currency, lang)}/h</span>
+            </div>
+            <div className="flex justify-between">
+              <span>{t("match")}:</span>
+              <span className="text-slate-200 font-semibold">{formatMoney(device.rate_match, currency, lang)}</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {device.status === "maintenance" ? null : session ? (
+        <button
+          onClick={() => onManage(device)}
+          className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition"
+        >
+          {t("manageSession")}
+        </button>
+      ) : (
+        <button
+          onClick={() => onStart(device)}
+          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-1.5 transition"
+        >
+          <Play className="w-4 h-4 fill-current" />
+          {t("startSession")}
+        </button>
+      )}
+    </div>
+  );
+}
