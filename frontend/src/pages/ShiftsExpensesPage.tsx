@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Receipt, Wallet } from "lucide-react";
+import { Printer, Receipt, Wallet } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Expense, Lang, Shift } from "../types";
@@ -14,6 +14,7 @@ interface ShiftsExpensesPageProps {
 export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsExpensesPageProps) {
   const t = getT(lang);
   const [currentShift, setCurrentShift] = useState<Shift | null>(null);
+  const [xReport, setXReport] = useState<Shift | null>(null);
   const [history, setHistory] = useState<Shift[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [category, setCategory] = useState("supplies");
@@ -40,6 +41,17 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
     loadAll();
   }, []);
 
+  const handleOpenXReport = async () => {
+    if (!currentShift) return;
+    setError(null);
+    try {
+      const rep = await apiFetch<Shift>(`/api/v1/shifts/${currentShift.id}/x-report`);
+      setXReport(rep);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed to load X-Report");
+    }
+  };
+
   const handleAddExpense = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -56,22 +68,36 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
     }
   };
 
+  const bd = currentShift?.cash_breakdown ?? xReport?.cash_breakdown ?? null;
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Active Shift Summary */}
         <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-white flex items-center gap-2">
               <Wallet className="w-5 h-5 text-cyan-400" />
               {currentShift ? t("shiftActiveBadge") : t("shiftClosedBadge")}
             </h3>
-            <button
-              onClick={onOpenShiftModal}
-              className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs"
-            >
-              {currentShift ? t("shiftClose") : t("shiftOpen")}
-            </button>
+            <div className="flex gap-2">
+              {currentShift && (
+                <button
+                  type="button"
+                  onClick={handleOpenXReport}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5 text-cyan-400" />
+                  {t("xReport")}
+                </button>
+              )}
+              <button
+                onClick={onOpenShiftModal}
+                className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs"
+              >
+                {currentShift ? t("shiftClose") : t("shiftOpen")}
+              </button>
+            </div>
           </div>
 
           {currentShift ? (
@@ -82,11 +108,41 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
               </div>
               {currentShift.cash_breakdown ? (
                 <>
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">{t("cash")}:</span>
-                    <span className="text-emerald-400">{formatMoney(currentShift.cash_breakdown.cash_sales, currency, lang)}</span>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs pt-2 border-t border-slate-800/80">
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("gamingRevenue")}:</span>
+                      <span className="text-cyan-300 font-semibold">{formatMoney(currentShift.cash_breakdown.gaming_total, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("cafeteriaRevenue")}:</span>
+                      <span className="text-amber-300 font-semibold">{formatMoney(currentShift.cash_breakdown.cafeteria_total, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("cash")}:</span>
+                      <span className="text-emerald-400">{formatMoney(currentShift.cash_breakdown.cash_sales, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("card")}:</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.card_sales, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("wallet")}:</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.wallet_sales, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("instapay")}:</span>
+                      <span className="text-fuchsia-300">{formatMoney(currentShift.cash_breakdown.instapay_sales, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("credit")}:</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.credit_sales, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("incomeLabel")}:</span>
+                      <span className="text-emerald-300">{formatMoney(currentShift.cash_breakdown.other_income, currency, lang)}</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between pt-1">
                     <span className="text-slate-400">{t("expenses")}:</span>
                     <span className="text-rose-400">-{formatMoney(currentShift.cash_breakdown.expenses_total, currency, lang)}</span>
                   </div>
@@ -198,6 +254,66 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
           ))}
         </div>
       </div>
+
+      {/* X-Report Modal */}
+      {xReport && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white text-slate-900 rounded-2xl p-5 space-y-3 print-area">
+            <div className="text-center border-b border-dashed border-slate-400 pb-3">
+              <h3 className="font-extrabold text-lg">{t("xReport")}</h3>
+              <p className="text-xs text-slate-600">{xReport.cashier_name} — {formatDateTime(xReport.opened_at, lang)}</p>
+            </div>
+            {(xReport.cash_breakdown || bd) && (
+              <div className="text-xs space-y-1.5 font-mono">
+                <div className="flex justify-between">
+                  <span>{t("openingFloat")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.opening_float, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t("gamingRevenue")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.gaming_total, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t("cafeteriaRevenue")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.cafeteria_total, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t("cash")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.cash_sales, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t("instapay")} / {t("card")} / {t("wallet")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.non_cash_total, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between text-rose-700">
+                  <span>{t("expenses")}</span>
+                  <span>-{formatMoney((xReport.cash_breakdown ?? bd)!.expenses_total, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-sm border-t border-dashed border-slate-400 pt-2">
+                  <span>{t("expectedCash")}</span>
+                  <span>{formatMoney((xReport.cash_breakdown ?? bd)!.expected_cash, currency, lang)}</span>
+                </div>
+              </div>
+            )}
+            <div className="flex gap-2 pt-2 no-print">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs"
+              >
+                {t("printReceipt")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setXReport(null)}
+                className="flex-1 py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs"
+              >
+                {t("cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,48 +1,234 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Plus, QrCode, Settings as SettingsIcon } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  Database,
+  Download,
+  Gift,
+  History,
+  KeyRound,
+  Percent,
+  Plus,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Settings as SettingsIcon,
+  Shield,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wifi,
+} from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { DeviceQrModal } from "../components/DeviceQrModal";
 import { getT } from "../i18n/translations";
-import type { DeviceFloor, Lang, User, UserRole } from "../types";
-import { formatMoney } from "../utils/format";
+import type {
+  DeviceFloor,
+  DevicePriceHistory,
+  DeviceType,
+  Lang,
+  MenuItem,
+  OfflineTerminal,
+  PermissionKey,
+  Promotion,
+  RewardRule,
+  TenantSettingsFull,
+  User,
+  UserRole,
+} from "../types";
+import { formatDateTime, formatMoney } from "../utils/format";
 
 interface SettingsPageProps {
   devices: DeviceFloor[];
+  menuItems: MenuItem[];
   cafeName: string;
   currency: string;
   lang: Lang;
   onRefresh: () => void;
 }
 
-export function SettingsPage({ devices, cafeName, currency, lang, onRefresh }: SettingsPageProps) {
+type SettingsTab =
+  | "general"
+  | "billing"
+  | "printing"
+  | "devices"
+  | "promotions"
+  | "rewards"
+  | "staff"
+  | "offline"
+  | "data";
+
+const ALL_PERMISSION_KEYS: PermissionKey[] = [
+  "dashboard_sessions",
+  "cafeteria",
+  "shift_management",
+  "apply_discounts",
+  "finance",
+  "inventory",
+  "reports",
+  "devices_rates",
+  "staff",
+  "system_settings",
+];
+
+export function SettingsPage({
+  devices,
+  menuItems,
+  cafeName,
+  currency,
+  lang,
+  onRefresh,
+}: SettingsPageProps) {
   const t = getT(lang);
-  const [qrTargetId, setQrTargetId] = useState<string | null>(null);
-  const qrTarget = devices.find((d) => d.id === qrTargetId) ?? null;
-  const [users, setUsers] = useState<User[]>([]);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Tenant settings
+  const [settings, setSettings] = useState<TenantSettingsFull | null>(null);
+
+  // Change password
+  const [curPw, setCurPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+
+  // Devices & DeviceTypes & Price History
+  const [deviceTypes, setDeviceTypes] = useState<DeviceType[]>([]);
+  const [dtCode, setDtCode] = useState("");
+  const [dtNameAr, setDtNameAr] = useState("");
+  const [dtNameEn, setDtNameEn] = useState("");
+  const [dtSingle, setDtSingle] = useState("60");
+  const [dtMulti, setDtMulti] = useState("80");
+  const [dtMatch, setDtMatch] = useState("25");
+
   const [devName, setDevName] = useState("");
-  const [devType, setDevType] = useState<DeviceFloor["device_type"]>("PS5");
+  const [devType, setDevType] = useState("PS5");
   const [rateSingle, setRateSingle] = useState("60");
   const [rateMulti, setRateMulti] = useState("80");
   const [rateMatch, setRateMatch] = useState("25");
+  const [qrTargetId, setQrTargetId] = useState<string | null>(null);
+  const [priceHistDevice, setPriceHistDevice] = useState<DeviceFloor | null>(null);
+  const [priceHistory, setPriceHistory] = useState<DevicePriceHistory[]>([]);
 
+  // Promotions
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [promoName, setPromoName] = useState("");
+  const [promoType, setPromoType] = useState<"PERCENTAGE" | "FIXED_HOURLY_PRICE">("PERCENTAGE");
+  const [promoValue, setPromoValue] = useState("20");
+  const [promoScope, setPromoScope] = useState<"ALL_HOURLY" | "DEVICE_TYPE" | "DEVICE">("ALL_HOURLY");
+  const [promoStarts, setPromoStarts] = useState(() => new Date().toISOString().slice(0, 16));
+  const [promoEnds, setPromoEnds] = useState(() => new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+
+  // Rewards
+  const [rewards, setRewards] = useState<RewardRule[]>([]);
+  const [rewName, setRewName] = useState("");
+  const [rewType, setRewType] = useState<"FREE_TIME" | "FREE_DRINK">("FREE_TIME");
+  const [rewThreshold, setRewThreshold] = useState("120");
+  const [rewFreeMin, setRewFreeMin] = useState("30");
+  const [rewProductId, setRewProductId] = useState(menuItems[0]?.id ?? "");
+
+  // Staff & 10 permissions
+  const [users, setUsers] = useState<User[]>([]);
   const [staffName, setStaffName] = useState("");
   const [staffUsername, setStaffUsername] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
-  const [staffRole, setStaffRole] = useState<UserRole>("cashier");
-  const [error, setError] = useState<string | null>(null);
+  const [staffRole, setStaffRole] = useState<UserRole>("staff");
+  const [staffPerms, setStaffPerms] = useState<PermissionKey[]>([
+    "dashboard_sessions",
+    "cafeteria",
+    "shift_management",
+    "apply_discounts",
+  ]);
 
-  const loadUsers = async () => {
+  // Offline terminals
+  const [terminals, setTerminals] = useState<OfflineTerminal[]>([]);
+  const [terminalName, setTerminalName] = useState("Main Cashier PC");
+
+  // Data management
+  const [importJson, setImportJson] = useState("");
+  const [importPreview, setImportPreview] = useState<Record<string, number> | null>(null);
+  const [confirmText, setConfirmText] = useState("");
+
+  const qrTarget = devices.find((d) => d.id === qrTargetId) ?? null;
+
+  const loadAll = useCallback(async () => {
     try {
-      const data = await apiFetch<User[]>("/api/v1/users");
-      setUsers(data);
+      const [ts, dts, prm, rwd, us, trm] = await Promise.all([
+        apiFetch<TenantSettingsFull>("/api/v1/settings/tenant").catch(() => null),
+        apiFetch<DeviceType[]>("/api/v1/device-types").catch(() => []),
+        apiFetch<Promotion[]>("/api/v1/promotions").catch(() => []),
+        apiFetch<RewardRule[]>("/api/v1/rewards").catch(() => []),
+        apiFetch<User[]>("/api/v1/users").catch(() => []),
+        apiFetch<OfflineTerminal[]>("/api/v1/offline/terminals").catch(() => []),
+      ]);
+      if (ts) setSettings(ts);
+      setDeviceTypes(dts);
+      setPromotions(prm);
+      setRewards(rwd);
+      setUsers(us);
+      setTerminals(trm);
     } catch {
-      // ignore
+      // ignore permission-gated sections
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const saveSettings = async (patch: Partial<TenantSettingsFull>) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiFetch<TenantSettingsFull>("/api/v1/settings/tenant", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      setSettings(updated);
+      setNotice(lang === "ar" ? "تم حفظ الإعدادات" : "Settings saved");
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
   };
 
-  useEffect(() => {
-    loadUsers();
-  }, []);
+  const handleChangePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch("/api/v1/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: curPw, new_password: newPw }),
+      });
+      setCurPw("");
+      setNewPw("");
+      setNotice(lang === "ar" ? "تم تغيير كلمة المرور" : "Password changed");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleAddDeviceType = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch("/api/v1/device-types", {
+        method: "POST",
+        body: JSON.stringify({
+          code: dtCode.toUpperCase(),
+          name_ar: dtNameAr || dtCode,
+          name_en: dtNameEn || dtCode,
+          default_rate_single: dtSingle,
+          default_rate_multi: dtMulti,
+          default_rate_match: dtMatch,
+        }),
+      });
+      setDtCode("");
+      setDtNameAr("");
+      setDtNameEn("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
 
   const handleAddDevice = async (e: FormEvent) => {
     e.preventDefault();
@@ -66,6 +252,63 @@ export function SettingsPage({ devices, cafeName, currency, lang, onRefresh }: S
     }
   };
 
+  const openPriceHistory = async (d: DeviceFloor) => {
+    setPriceHistDevice(d);
+    try {
+      const hist = await apiFetch<DevicePriceHistory[]>(`/api/v1/devices/${d.id}/price-history`);
+      setPriceHistory(hist);
+    } catch {
+      setPriceHistory([]);
+    }
+  };
+
+  const handleAddPromotion = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch("/api/v1/promotions", {
+        method: "POST",
+        body: JSON.stringify({
+          name: promoName,
+          promo_type: promoType,
+          value: promoValue,
+          target_scope: promoScope,
+          starts_at: new Date(promoStarts).toISOString(),
+          ends_at: new Date(promoEnds).toISOString(),
+          is_active: true,
+        }),
+      });
+      setPromoName("");
+      await loadAll();
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleAddReward = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch("/api/v1/rewards", {
+        method: "POST",
+        body: JSON.stringify({
+          name: rewName,
+          reward_type: rewType,
+          threshold_minutes: Number(rewThreshold) || 120,
+          free_minutes: rewType === "FREE_TIME" ? Number(rewFreeMin) || 30 : null,
+          product_id: rewType === "FREE_DRINK" ? rewProductId || menuItems[0]?.id : null,
+          is_active: true,
+        }),
+      });
+      setRewName("");
+      await loadAll();
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
   const handleAddUser = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -77,95 +320,712 @@ export function SettingsPage({ devices, cafeName, currency, lang, onRefresh }: S
           username: staffUsername,
           password: staffPassword,
           role: staffRole,
+          permissions: staffPerms,
         }),
       });
       setStaffName("");
       setStaffUsername("");
       setStaffPassword("");
-      await loadUsers();
+      await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
   };
 
+  const handleRegisterTerminal = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await apiFetch("/api/v1/offline/terminals", {
+        method: "POST",
+        body: JSON.stringify({ name: terminalName }),
+      });
+      await loadAll();
+      setNotice(lang === "ar" ? "تم تسجيل الجهاز الأساسي للأوفلاين" : "Offline terminal registered");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleSyncTerminal = async (terminalId: string) => {
+    setError(null);
+    try {
+      await apiFetch("/api/v1/offline/sync", {
+        method: "POST",
+        body: JSON.stringify({ terminal_id: terminalId, operations: [] }),
+      });
+      await loadAll();
+      setNotice(lang === "ar" ? "تمت مزامنة الجهاز بنجاح" : "Terminal synced");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    const data = await apiFetch<Record<string, unknown>>("/api/v1/data/backup");
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ps-cafe-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePreviewImport = async () => {
+    setError(null);
+    try {
+      const parsed = JSON.parse(importJson);
+      const res = await apiFetch<Record<string, number>>("/api/v1/data/import/preview", {
+        method: "POST",
+        body: JSON.stringify(parsed),
+      });
+      setImportPreview(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Invalid JSON");
+    }
+  };
+
+  const handleApplyImport = async () => {
+    setError(null);
+    try {
+      const parsed = JSON.parse(importJson);
+      await apiFetch("/api/v1/data/import", {
+        method: "POST",
+        body: JSON.stringify(parsed),
+      });
+      setNotice("Backup imported safely");
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Import failed");
+    }
+  };
+
+  const handleDestructive = async (endpoint: string, confirmation: string) => {
+    if (confirmText !== confirmation) {
+      setError(`Type "${confirmation}" to confirm`);
+      return;
+    }
+    setError(null);
+    try {
+      await apiFetch(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ confirmation }),
+      });
+      setConfirmText("");
+      setNotice(`Executed ${confirmation}`);
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Operation failed");
+    }
+  };
+
+  const togglePerm = (p: PermissionKey) => {
+    setStaffPerms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
+  };
+
+  const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: "general", label: lang === "ar" ? "عام والأمان" : "General & Security" },
+    { id: "billing", label: lang === "ar" ? "الخصومات والخدمة" : "Discount & Service" },
+    { id: "printing", label: lang === "ar" ? "الطباعة" : "Printing" },
+    { id: "devices", label: lang === "ar" ? "الأجهزة والأسعار" : "Devices & Types" },
+    { id: "promotions", label: t("promotionsTitle") },
+    { id: "rewards", label: t("rewardsTitle") },
+    { id: "staff", label: lang === "ar" ? "الموظفون والصلاحيات" : "Staff & 10 Perms" },
+    { id: "offline", label: lang === "ar" ? "جهاز الأوفلاين" : "Offline Terminal" },
+    { id: "data", label: lang === "ar" ? "إدارة البيانات" : "Data Management" },
+  ];
+
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-        <SettingsIcon className="w-5 h-5 text-cyan-400" />
-        {t("navSettings")}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
+          <SettingsIcon className="w-5 h-5 text-cyan-400" />
+          {t("navSettings")}
+        </h2>
+      </div>
 
-      {error && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-sm">{error}</div>}
-
-      {/* Add Device */}
-      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="font-bold text-white">{t("addDevice")}</h3>
-        <form onSubmit={handleAddDevice} className="grid grid-cols-2 md:grid-cols-6 gap-2">
-          <input required placeholder="PS5 - 03" value={devName} onChange={(e) => setDevName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <select value={devType} onChange={(e) => setDevType(e.target.value as DeviceFloor["device_type"])} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs">
-            {["PS5", "VIP", "PS4", "PC", "BILLIARDS"].map((dt) => (
-              <option key={dt} value={dt}>{dt}</option>
-            ))}
-          </select>
-          <input type="number" required value={rateSingle} onChange={(e) => setRateSingle(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <input type="number" required value={rateMulti} onChange={(e) => setRateMulti(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <input type="number" required value={rateMatch} onChange={(e) => setRateMatch(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <button type="submit" className="py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1">
-            <Plus className="w-4 h-4" />
-            {t("save")}
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1.5">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            type="button"
+            onClick={() => setActiveTab(tb.id)}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+              activeTab === tb.id
+                ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                : "bg-[#131a2a] border-slate-800 text-slate-300 hover:bg-slate-800"
+            }`}
+          >
+            {tb.label}
           </button>
-        </form>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-          {devices.map((d) => (
-            <div key={d.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex items-start justify-between gap-2">
-              <div>
-                <div className="font-bold text-white">{d.name} ({d.device_type})</div>
-                <div className="text-slate-400 mt-1">
-                  {formatMoney(d.rate_single, currency, lang)} / {formatMoney(d.rate_multi, currency, lang)}
+        ))}
+      </div>
+
+      {error && <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">{error}</div>}
+      {notice && <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm">{notice}</div>}
+
+      {/* 1. General & Security */}
+      {activeTab === "general" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {settings && (
+            <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
+              <h3 className="font-bold text-white">{lang === "ar" ? "إعدادات المكان" : "Cafe Preferences"}</h3>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="text-slate-400 block mb-1">Cafe Name</label>
+                  <input
+                    value={settings.cafeName}
+                    onChange={(e) => setSettings({ ...settings, cafeName: e.target.value })}
+                    className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Currency / Symbol</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={settings.currency}
+                      onChange={(e) => setSettings({ ...settings, currency: e.target.value })}
+                      className="w-1/2 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                    />
+                    <input
+                      value={settings.currencySymbol}
+                      onChange={(e) => setSettings({ ...settings, currencySymbol: e.target.value })}
+                      className="w-1/2 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Timezone</label>
+                  <input
+                    value={settings.timezone}
+                    onChange={(e) => setSettings({ ...settings, timezone: e.target.value })}
+                    className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-400 block mb-1">Time Rounding (min)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={settings.roundingMinutes}
+                    onChange={(e) => setSettings({ ...settings, roundingMinutes: Number(e.target.value) })}
+                    className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                  />
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setQrTargetId(d.id)}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-cyan-300 border border-slate-700"
-                title={t("showQr")}
+                onClick={() =>
+                  saveSettings({
+                    cafeName: settings.cafeName,
+                    currency: settings.currency,
+                    currencySymbol: settings.currencySymbol,
+                    timezone: settings.timezone,
+                    roundingMinutes: settings.roundingMinutes,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs"
               >
-                <QrCode className="w-4 h-4" />
+                {t("save")}
               </button>
             </div>
-          ))}
-        </div>
-      </div>
+          )}
 
-      {/* Add Staff User */}
-      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
-        <h3 className="font-bold text-white">{t("addUser")}</h3>
-        <form onSubmit={handleAddUser} className="grid grid-cols-2 md:grid-cols-5 gap-2">
-          <input required placeholder="Name" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <input required placeholder={t("username")} value={staffUsername} onChange={(e) => setStaffUsername(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <input required type="password" placeholder={t("password")} value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
-          <select value={staffRole} onChange={(e) => setStaffRole(e.target.value as UserRole)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs">
-            <option value="cashier">{t("cashier")}</option>
-            <option value="manager">{t("manager")}</option>
-            <option value="owner">{t("owner")}</option>
-          </select>
-          <button type="submit" className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1">
-            <Plus className="w-4 h-4" />
+          <form onSubmit={handleChangePassword} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-400" />
+              {lang === "ar" ? "تغيير كلمة المرور" : "Change Password"}
+            </h3>
+            <input
+              type="password"
+              required
+              placeholder="Current Password"
+              value={curPw}
+              onChange={(e) => setCurPw(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs"
+            />
+            <input
+              type="password"
+              required
+              placeholder="New Password"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs"
+            />
+            <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">
+              {t("save")}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 2. Discount, Service & Rounding */}
+      {activeTab === "billing" && settings && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4 text-xs max-w-2xl">
+          <h3 className="font-bold text-white text-sm">{lang === "ar" ? "إعدادات الفاتورة والخدمة" : "Billing Rules"}</h3>
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={settings.discountEnabled}
+              onChange={(e) => setSettings({ ...settings, discountEnabled: e.target.checked })}
+            />
+            <span>{lang === "ar" ? "تفعيل الخصومات على الجلسات" : "Enable Session Discounts"}</span>
+          </label>
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={settings.roundToNearest5}
+              onChange={(e) => setSettings({ ...settings, roundToNearest5: e.target.checked })}
+            />
+            <span>{t("roundingLabel")} (CEIL 5 EGP)</span>
+          </label>
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={settings.serviceEnabled}
+              onChange={(e) => setSettings({ ...settings, serviceEnabled: e.target.checked })}
+            />
+            <span>{t("serviceCharge")}</span>
+          </label>
+          {settings.serviceEnabled && (
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={settings.serviceType}
+                onChange={(e) => setSettings({ ...settings, serviceType: e.target.value as "PERCENTAGE" | "FIXED" })}
+                className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+              >
+                <option value="PERCENTAGE">PERCENTAGE (%)</option>
+                <option value="FIXED">FIXED ({currency})</option>
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                value={settings.serviceValue}
+                onChange={(e) => setSettings({ ...settings, serviceValue: e.target.value })}
+                className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+              />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              saveSettings({
+                discountEnabled: settings.discountEnabled,
+                roundToNearest5: settings.roundToNearest5,
+                serviceEnabled: settings.serviceEnabled,
+                serviceType: settings.serviceType,
+                serviceValue: settings.serviceValue,
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+          >
             {t("save")}
           </button>
-        </form>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-          {users.map((u) => (
-            <div key={u.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex justify-between">
-              <div>
-                <div className="font-bold text-white">{u.name}</div>
-                <div className="text-slate-400">@{u.username}</div>
-              </div>
-              <span className="px-2 py-0.5 h-fit rounded bg-cyan-500/15 text-cyan-300 font-bold">{t(u.role)}</span>
-            </div>
-          ))}
         </div>
-      </div>
+      )}
+
+      {/* 3. Printing */}
+      {activeTab === "printing" && settings && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4 text-xs max-w-2xl">
+          <h3 className="font-bold text-white text-sm flex items-center gap-2">
+            <Printer className="w-4 h-4 text-cyan-400" />
+            {lang === "ar" ? "إعدادات الطباعة والفواتير" : "Receipt Printing"}
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-slate-400 block mb-1">Paper Size</label>
+              <select
+                value={settings.paperSize}
+                onChange={(e) => setSettings({ ...settings, paperSize: e.target.value as "58MM" | "80MM" | "A4" })}
+                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+              >
+                <option value="58MM">58MM Thermal</option>
+                <option value="80MM">80MM Thermal</option>
+                <option value="A4">A4 Page</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-slate-400 block mb-1">Copies</label>
+              <input
+                type="number"
+                min="1"
+                max="5"
+                value={settings.copies}
+                onChange={(e) => setSettings({ ...settings, copies: Number(e.target.value) })}
+                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-slate-200">
+            <input
+              type="checkbox"
+              checked={settings.autoPrint}
+              onChange={(e) => setSettings({ ...settings, autoPrint: e.target.checked })}
+            />
+            <span>Auto-print receipt on checkout</span>
+          </label>
+          <input
+            placeholder="Receipt Header"
+            value={settings.receiptHeader ?? ""}
+            onChange={(e) => setSettings({ ...settings, receiptHeader: e.target.value })}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+          />
+          <input
+            placeholder="Receipt Footer"
+            value={settings.receiptFooter ?? ""}
+            onChange={(e) => setSettings({ ...settings, receiptFooter: e.target.value })}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+          />
+          <button
+            type="button"
+            onClick={() =>
+              saveSettings({
+                paperSize: settings.paperSize,
+                copies: settings.copies,
+                autoPrint: settings.autoPrint,
+                receiptHeader: settings.receiptHeader,
+                receiptFooter: settings.receiptFooter,
+              })
+            }
+            className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+          >
+            {t("save")}
+          </button>
+        </div>
+      )}
+
+      {/* 4. Devices & Custom DeviceTypes */}
+      {activeTab === "devices" && (
+        <div className="space-y-6">
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white">{t("addDevice")}</h3>
+            <form onSubmit={handleAddDevice} className="grid grid-cols-2 md:grid-cols-6 gap-2">
+              <input required placeholder="PS5 - 03" value={devName} onChange={(e) => setDevName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
+              <select value={devType} onChange={(e) => setDevType(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs">
+                {(deviceTypes.length > 0 ? deviceTypes.map((dt) => dt.code) : ["PS5", "VIP", "PS4", "PC", "BILLIARDS"]).map((code) => (
+                  <option key={code} value={code}>{code}</option>
+                ))}
+              </select>
+              <input type="number" required value={rateSingle} onChange={(e) => setRateSingle(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
+              <input type="number" required value={rateMulti} onChange={(e) => setRateMulti(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
+              <input type="number" required value={rateMatch} onChange={(e) => setRateMatch(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
+              <button type="submit" className="py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1">
+                <Plus className="w-4 h-4" />
+                {t("save")}
+              </button>
+            </form>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              {devices.map((d) => (
+                <div key={d.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-white">{d.name} ({d.device_type})</div>
+                    <div className="text-slate-400 mt-1">
+                      {formatMoney(d.rate_single, currency, lang)} / {formatMoney(d.rate_multi, currency, lang)}
+                    </div>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openPriceHistory(d)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700"
+                      title="Price History"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQrTargetId(d.id)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-cyan-300 border border-slate-700"
+                      title={t("showQr")}
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white text-sm">Custom Device Types ({deviceTypes.length})</h3>
+            <form onSubmit={handleAddDeviceType} className="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs">
+              <input required placeholder="CODE (VR)" value={dtCode} onChange={(e) => setDtCode(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input placeholder="Name EN" value={dtNameEn} onChange={(e) => setDtNameEn(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input placeholder="الاسم" value={dtNameAr} onChange={(e) => setDtNameAr(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input type="number" value={dtSingle} onChange={(e) => setDtSingle(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input type="number" value={dtMulti} onChange={(e) => setDtMulti(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input type="number" value={dtMatch} onChange={(e) => setDtMatch(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <button type="submit" className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold">
+                + Type
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5. Promotions */}
+      {activeTab === "promotions" && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2">
+            <Percent className="w-4 h-4 text-fuchsia-400" />
+            {t("promotionsTitle")}
+          </h3>
+          <form onSubmit={handleAddPromotion} className="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+            <input required placeholder="Happy Hour" value={promoName} onChange={(e) => setPromoName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <select value={promoType} onChange={(e) => setPromoType(e.target.value as "PERCENTAGE" | "FIXED_HOURLY_PRICE")} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+              <option value="PERCENTAGE">PERCENTAGE</option>
+              <option value="FIXED_HOURLY_PRICE">FIXED_HOURLY_PRICE</option>
+            </select>
+            <input type="number" required value={promoValue} onChange={(e) => setPromoValue(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <select value={promoScope} onChange={(e) => setPromoScope(e.target.value as "ALL_HOURLY" | "DEVICE_TYPE" | "DEVICE")} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+              <option value="ALL_HOURLY">ALL_HOURLY</option>
+              <option value="DEVICE_TYPE">DEVICE_TYPE</option>
+              <option value="DEVICE">DEVICE</option>
+            </select>
+            <input type="datetime-local" value={promoStarts} onChange={(e) => setPromoStarts(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2 py-2" />
+            <div className="flex gap-1">
+              <input type="datetime-local" value={promoEnds} onChange={(e) => setPromoEnds(e.target.value)} className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2 py-2" />
+              <button type="submit" className="px-3 rounded-xl bg-fuchsia-500 text-slate-950 font-bold">+</button>
+            </div>
+          </form>
+          <div className="space-y-2 text-xs">
+            {promotions.map((p) => (
+              <div key={p.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex justify-between items-center">
+                <div>
+                  <span className="font-bold text-white">{p.name}</span>
+                  <span className="text-fuchsia-300 ms-2 font-mono">{p.promo_type} ({p.value}) • {p.target_scope}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch(`/api/v1/promotions/${p.id}`, { method: "DELETE" });
+                    await loadAll();
+                  }}
+                  className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 6. Rewards */}
+      {activeTab === "rewards" && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2">
+            <Gift className="w-4 h-4 text-emerald-400" />
+            {t("rewardsTitle")}
+          </h3>
+          <form onSubmit={handleAddReward} className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+            <input required placeholder="Reward Name" value={rewName} onChange={(e) => setRewName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <select value={rewType} onChange={(e) => setRewType(e.target.value as "FREE_TIME" | "FREE_DRINK")} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+              <option value="FREE_TIME">FREE_TIME</option>
+              <option value="FREE_DRINK">FREE_DRINK</option>
+            </select>
+            <input type="number" min="1" placeholder="Threshold min" value={rewThreshold} onChange={(e) => setRewThreshold(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            {rewType === "FREE_TIME" ? (
+              <input type="number" min="1" placeholder="Free min" value={rewFreeMin} onChange={(e) => setRewFreeMin(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            ) : (
+              <select value={rewProductId} onChange={(e) => setRewProductId(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+                {menuItems.map((m) => (
+                  <option key={m.id} value={m.id}>{lang === "ar" ? m.name_ar : m.name_en}</option>
+                ))}
+              </select>
+            )}
+            <button type="submit" className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold">+</button>
+          </form>
+          <div className="space-y-2 text-xs">
+            {rewards.map((r) => (
+              <div key={r.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex justify-between items-center">
+                <div>
+                  <span className="font-bold text-white">{r.name}</span>
+                  <span className="text-emerald-300 ms-2">({r.reward_type} @ {r.threshold_minutes}m)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch(`/api/v1/rewards/${r.id}`, { method: "DELETE" });
+                    await loadAll();
+                  }}
+                  className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 7. Staff & 10 Granular Permissions */}
+      {activeTab === "staff" && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2">
+            <Shield className="w-4 h-4 text-cyan-400" />
+            {t("addUser")}
+          </h3>
+          <form onSubmit={handleAddUser} className="space-y-3">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+              <input required placeholder="Name" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input required placeholder={t("username")} value={staffUsername} onChange={(e) => setStaffUsername(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input required type="password" placeholder={t("password")} value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <select value={staffRole} onChange={(e) => setStaffRole(e.target.value as UserRole)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+                <option value="staff">Staff</option>
+                <option value="cashier">{t("cashier")}</option>
+                <option value="manager">{t("manager")}</option>
+                <option value="custom">Custom</option>
+                <option value="owner">{t("owner")}</option>
+              </select>
+              <button type="submit" className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold flex items-center justify-center gap-1">
+                <Plus className="w-4 h-4" />
+                {t("save")}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+              {ALL_PERMISSION_KEYS.map((pk) => (
+                <label key={pk} className="flex items-center gap-1.5 p-2 rounded-lg bg-[#0b0f19] border border-slate-800 text-slate-300">
+                  <input type="checkbox" checked={staffPerms.includes(pk)} onChange={() => togglePerm(pk)} />
+                  <span>{pk}</span>
+                </label>
+              ))}
+            </div>
+          </form>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            {users.map((u) => (
+              <div key={u.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 space-y-1">
+                <div className="flex justify-between">
+                  <div className="font-bold text-white">{u.name}</div>
+                  <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">{u.role}</span>
+                </div>
+                <div className="text-slate-400">@{u.username}</div>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {u.permissions.map((pm) => (
+                    <span key={pm} className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">{pm}</span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 8. Offline Primary Terminal */}
+      {activeTab === "offline" && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2">
+            <Wifi className="w-4 h-4 text-emerald-400" />
+            {lang === "ar" ? "تسجيل ومزامنة جهاز الأوفلاين الأساسي" : "Primary Offline Terminal & Sync"}
+          </h3>
+          <form onSubmit={handleRegisterTerminal} className="flex gap-2 max-w-md text-xs">
+            <input required value={terminalName} onChange={(e) => setTerminalName(e.target.value)} className="flex-1 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <button type="submit" className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold">Register Primary</button>
+          </form>
+          <div className="space-y-2 text-xs">
+            {terminals.map((tm) => (
+              <div key={tm.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex items-center justify-between">
+                <div>
+                  <div className="font-bold text-white">{tm.name} {tm.is_primary ? "★" : ""}</div>
+                  <div className="text-slate-400 font-mono">{tm.terminal_id} • Last sync: {tm.last_sync_at ? formatDateTime(tm.last_sync_at, lang) : "Never"}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSyncTerminal(tm.terminal_id)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Sync
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 9. Data Management & Sensitive Operations Zone */}
+      {activeTab === "data" && (
+        <div className="space-y-4">
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-white flex items-center gap-2">
+              <Database className="w-4 h-4 text-cyan-400" />
+              JSON Backup & Restore
+            </h3>
+            <button
+              type="button"
+              onClick={handleDownloadBackup}
+              className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <Download className="w-4 h-4" />
+              Export Tenant Backup (.json)
+            </button>
+
+            <textarea
+              rows={4}
+              placeholder="Paste JSON backup payload to preview or restore..."
+              value={importJson}
+              onChange={(e) => setImportJson(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl p-3 text-xs font-mono"
+            />
+            <div className="flex gap-2 text-xs">
+              <button type="button" onClick={handlePreviewImport} className="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-200 font-bold">
+                Preview Import
+              </button>
+              <button type="button" onClick={handleApplyImport} className="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold inline-flex items-center gap-1">
+                <Upload className="w-3.5 h-3.5" />
+                Apply Import
+              </button>
+            </div>
+            {importPreview && (
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 text-xs text-cyan-300 font-mono">
+                {JSON.stringify(importPreview)}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-rose-950/20 border border-rose-500/40 rounded-2xl p-5 space-y-3 text-xs">
+            <h3 className="font-bold text-rose-300 flex items-center gap-2">
+              <Sparkles className="w-4 h-4" />
+              Sensitive Operations Zone
+            </h3>
+            <input
+              placeholder='Type "WIPE BILLING" or "FACTORY RESET"'
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              className="w-full max-w-md bg-[#0b0f19] border border-rose-500/40 rounded-xl px-3 py-2"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch("/api/v1/data/cleanup-90d", { method: "POST" });
+                  setNotice("90-day cleanup completed");
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/20 text-amber-300 font-bold"
+              >
+                Cleanup &gt; 90 Days
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDestructive("/api/v1/data/wipe-billing", "WIPE BILLING")}
+                className="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold"
+              >
+                Wipe Billing
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDestructive("/api/v1/data/factory-reset", "FACTORY RESET")}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold"
+              >
+                Factory Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {qrTarget && (
         <DeviceQrModal
@@ -176,6 +1036,31 @@ export function SettingsPage({ devices, cafeName, currency, lang, onRefresh }: S
           onClose={() => setQrTargetId(null)}
           onRegenerated={onRefresh}
         />
+      )}
+
+      {priceHistDevice && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-white">{priceHistDevice.name} — Price History</h3>
+              <button onClick={() => setPriceHistDevice(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto text-xs">
+              {priceHistory.map((ph) => (
+                <div key={ph.id} className="p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800 flex justify-between">
+                  <div>
+                    <div className="text-white font-semibold">{ph.changed_by_name}</div>
+                    <div className="text-slate-400">{formatDateTime(ph.changed_at, lang)}</div>
+                  </div>
+                  <div className="text-cyan-300 font-mono text-end">
+                    S: {ph.rate_single} / M: {ph.rate_multi} / Match: {ph.rate_match}
+                  </div>
+                </div>
+              ))}
+              {priceHistory.length === 0 && <div className="text-slate-500">—</div>}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

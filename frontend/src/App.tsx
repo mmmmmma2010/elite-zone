@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bell, X } from "lucide-react";
 import { apiFetch, useFloorWebSocket } from "./api/client";
-import { Layout, type NavTab } from "./components/Layout";
+import { CommandPalette } from "./components/CommandPalette";
+import { getVisibleNavItems, Layout, type NavTab } from "./components/Layout";
 import { OpenCloseShiftModal } from "./components/OpenCloseShiftModal";
 import { getT } from "./i18n/translations";
 import { CustomersPage } from "./pages/CustomersPage";
+import { FinancePage } from "./pages/FinancePage";
 import { FloorPage } from "./pages/FloorPage";
 import { GuestQrOrderPage } from "./pages/GuestQrOrderPage";
 import { InventoryPage } from "./pages/InventoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PosPage } from "./pages/PosPage";
+import { PricingPage } from "./pages/PricingPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShiftsExpensesPage } from "./pages/ShiftsExpensesPage";
+import { SuperAdminPage } from "./pages/SuperAdminPage";
 import type {
   AuthResponse,
   Customer,
@@ -21,14 +25,17 @@ import type {
   Lang,
   MenuCategory,
   MenuItem,
+  Order,
+  RewardRule,
   ShiftBrief,
+  Subscription,
   TenantInfo,
   User,
 } from "./types";
 
 function extractQrTokenFromPath(): string | null {
   if (typeof window === "undefined") return null;
-  const match = window.location.pathname.match(/^\/order\/([^/]+)\/?$/);
+  const match = window.location.pathname.match(/^\/(?:order|menu)\/([^/]+)\/?$/);
   return match ? decodeURIComponent(match[1]) : null;
 }
 
@@ -64,38 +71,102 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
   const [activeShift, setActiveShift] = useState<ShiftBrief | null>(null);
+  const [impersonating, setImpersonating] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(!guestQrToken);
   const [qrAlert, setQrAlert] = useState<QrAlertBanner | null>(null);
 
   const [tab, setTab] = useState<NavTab>("floor");
   const [showShiftModal, setShowShiftModal] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [trialDismissed, setTrialDismissed] = useState(false);
+  const [connState, setConnState] = useState<"online" | "checking" | "offline">("online");
 
   const [devices, setDevices] = useState<DeviceFloor[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [rewards, setRewards] = useState<RewardRule[]>([]);
+  const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
 
   useEffect(() => {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
   }, [lang]);
 
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.pathname === "/sign-up") {
+      window.history.replaceState(null, "", "/");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user || guestQrToken) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, guestQrToken]);
+
+  useEffect(() => {
+    if (guestQrToken) return;
+    let cancelled = false;
+    const checkProbe = async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (!cancelled) setConnState("offline");
+        return;
+      }
+      try {
+        if (!cancelled) setConnState((prev) => (prev === "offline" ? "checking" : prev));
+        await apiFetch("/api/v1/health/offline-probe");
+        if (!cancelled) setConnState("online");
+      } catch {
+        if (!cancelled) setConnState("offline");
+      }
+    };
+    checkProbe();
+    const id = window.setInterval(checkProbe, 30000);
+    window.addEventListener("online", checkProbe);
+    const onOffline = () => setConnState("offline");
+    window.addEventListener("offline", onOffline);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      window.removeEventListener("online", checkProbe);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [guestQrToken]);
+
   const loadWorkspaceData = useCallback(async () => {
     try {
-      const [devs, menu, inv, custs, me] = await Promise.all([
+      const [devs, menu, inv, custs, me, rwd, pend, subPayload] = await Promise.all([
         apiFetch<DeviceFloor[]>("/api/v1/devices"),
         apiFetch<{ categories: MenuCategory[]; items: MenuItem[] }>("/api/v1/menu"),
         apiFetch<InventoryItem[]>("/api/v1/inventory"),
         apiFetch<Customer[]>("/api/v1/customers"),
         apiFetch<AuthResponse>("/api/v1/auth/me"),
+        apiFetch<RewardRule[]>("/api/v1/rewards").catch(() => []),
+        apiFetch<Order[]>("/api/v1/orders?status_filter=pending").catch(() => []),
+        apiFetch<{ subscription: Subscription | null }>("/api/v1/subscriptions/current").catch(() => ({
+          subscription: null,
+        })),
       ]);
       setDevices(devs);
       setCategories(menu.categories);
       setMenuItems(menu.items);
       setInventory(inv);
       setCustomers(custs);
+      setTenant(me.tenant);
       setActiveShift(me.active_shift);
+      setImpersonating(Boolean(me.impersonating));
+      setRewards(rwd);
+      setPendingOrders(pend);
+      setSubscription(subPayload?.subscription ?? null);
     } catch {
       // handled gracefully if session expired
     }
@@ -108,6 +179,10 @@ export default function App() {
         setUser(auth.user);
         setTenant(auth.tenant);
         setActiveShift(auth.active_shift);
+        setImpersonating(Boolean(auth.impersonating));
+        if (auth.user.role === "super_admin" && !auth.impersonating) {
+          setTab("super_admin");
+        }
         return loadWorkspaceData();
       })
       .catch(() => {
@@ -139,8 +214,32 @@ export default function App() {
     setUser(auth.user);
     setTenant(auth.tenant);
     setActiveShift(auth.active_shift);
+    setImpersonating(Boolean(auth.impersonating));
+    setTab(auth.user.role === "super_admin" && !auth.impersonating ? "super_admin" : "floor");
+    loadWorkspaceData();
+  };
+
+  const handleImpersonated = (auth: AuthResponse) => {
+    setUser(auth.user);
+    setTenant(auth.tenant);
+    setActiveShift(auth.active_shift);
+    setImpersonating(Boolean(auth.impersonating));
     setTab("floor");
     loadWorkspaceData();
+  };
+
+  const handleExitImpersonation = async () => {
+    try {
+      const auth = await apiFetch<AuthResponse>("/api/v1/platform/exit-impersonation", { method: "POST" });
+      setUser(auth.user);
+      setTenant(auth.tenant);
+      setActiveShift(auth.active_shift);
+      setImpersonating(Boolean(auth.impersonating));
+      setTab("super_admin");
+      loadWorkspaceData();
+    } catch {
+      // ignore
+    }
   };
 
   const handleLogout = async () => {
@@ -149,6 +248,8 @@ export default function App() {
     } finally {
       setUser(null);
       setActiveShift(null);
+      setImpersonating(false);
+      setSubscription(null);
     }
   };
 
@@ -180,16 +281,28 @@ export default function App() {
     );
   }
 
-  const lowStockCount = inventory.filter((i) => i.is_low_stock).length;
+  const lowStockCount =
+    inventory.filter((i) => i.is_low_stock).length +
+    menuItems.filter((m) => !m.made_to_order && m.stock_status !== "IN_STOCK").length;
+
+  const visibleTabs = getVisibleNavItems(user, lang).map((i) => ({ id: i.id, label: i.label }));
 
   return (
     <Layout
       user={user}
       tenant={tenant}
       activeShift={activeShift}
+      subscription={subscription}
+      impersonating={impersonating}
+      connState={connState}
       lowStockCount={lowStockCount}
+      pendingQrCount={pendingOrders.length}
       activeTab={tab}
       lang={lang}
+      trialDismissed={trialDismissed}
+      onDismissTrial={() => setTrialDismissed(true)}
+      onExitImpersonation={handleExitImpersonation}
+      onOpenCommandPalette={() => setPaletteOpen(true)}
       onSelectTab={setTab}
       onToggleLang={() => setLang((l) => (l === "ar" ? "en" : "ar"))}
       onOpenShiftModal={() => setShowShiftModal(true)}
@@ -218,10 +331,10 @@ export default function App() {
           devices={devices}
           menuItems={menuItems}
           customers={customers}
-          cafeName={tenant.name}
-          cashierName={user.name}
-          userRole={user.role}
-          currency={tenant.currency}
+          rewards={rewards}
+          pendingOrders={pendingOrders}
+          tenant={tenant}
+          user={user}
           lang={lang}
           onRefresh={loadWorkspaceData}
         />
@@ -254,6 +367,7 @@ export default function App() {
           onOpenShiftModal={() => setShowShiftModal(true)}
         />
       )}
+      {tab === "finance" && <FinancePage currency={tenant.currency} lang={lang} />}
       {tab === "customers" && (
         <CustomersPage
           customers={customers}
@@ -263,9 +377,14 @@ export default function App() {
         />
       )}
       {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} />}
+      {tab === "pricing" && <PricingPage currency={tenant.currency} lang={lang} />}
+      {tab === "super_admin" && (
+        <SuperAdminPage lang={lang} onImpersonated={handleImpersonated} />
+      )}
       {tab === "settings" && (
         <SettingsPage
           devices={devices}
+          menuItems={menuItems}
           cafeName={tenant.name}
           currency={tenant.currency}
           lang={lang}
@@ -285,6 +404,19 @@ export default function App() {
           }}
         />
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        lang={lang}
+        devices={devices}
+        customers={customers}
+        availableTabs={visibleTabs}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(nextTab) => {
+          setTab(nextTab);
+          setPaletteOpen(false);
+        }}
+      />
     </Layout>
   );
 }

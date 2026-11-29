@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Plus, Users } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Archive, ArchiveRestore, Plus, Users } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Customer, CustomerTransaction, Lang } from "../types";
@@ -14,14 +14,34 @@ interface CustomersPageProps {
 
 export function CustomersPage({ customers, currency, lang, onRefresh }: CustomersPageProps) {
   const t = getT(lang);
+  const [subTab, setSubTab] = useState<"active" | "archived">("active");
+  const [allCustomers, setAllCustomers] = useState<Customer[]>(customers);
+
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [payTarget, setPayTarget] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState<"cash" | "wallet" | "card">("cash");
+  const [payMethod, setPayMethod] = useState<"cash" | "wallet" | "card" | "instapay">("cash");
   const [ledger, setLedger] = useState<CustomerTransaction[]>([]);
   const [ledgerCustomer, setLedgerCustomer] = useState<Customer | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const rows = await apiFetch<Customer[]>("/api/v1/customers?include_archived=true");
+      setAllCustomers(rows);
+    } catch {
+      setAllCustomers(customers);
+    }
+  }, [customers]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const visibleCustomers = allCustomers.filter((c) =>
+    subTab === "archived" ? Boolean(c.archived_at) : !c.archived_at,
+  );
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -34,6 +54,7 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
       setName("");
       setPhone("");
       onRefresh();
+      await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
@@ -51,6 +72,19 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
       setPayTarget(null);
       setPayAmount("");
       onRefresh();
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleArchiveToggle = async (cust: Customer) => {
+    setError(null);
+    try {
+      const action = cust.archived_at ? "restore" : "archive";
+      await apiFetch(`/api/v1/customers/${cust.id}/${action}`, { method: "POST" });
+      onRefresh();
+      await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
@@ -69,32 +103,58 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
           <Users className="w-5 h-5 text-cyan-400" />
           {t("customersTitle")}
         </h2>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab("active")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+              subTab === "active"
+                ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                : "bg-[#131a2a] border-slate-800 text-slate-300"
+            }`}
+          >
+            {t("activeTab")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("archived")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+              subTab === "archived"
+                ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                : "bg-[#131a2a] border-slate-800 text-slate-300"
+            }`}
+          >
+            {t("archivedTab")}
+          </button>
+        </div>
       </div>
 
       {error && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-sm">{error}</div>}
 
-      <form onSubmit={handleAdd} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-3">
-        <input
-          required
-          placeholder="اسم العميل"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="flex-1 min-w-[180px] bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-        />
-        <input
-          placeholder="رقم الهاتف"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          className="w-48 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-        />
-        <button type="submit" className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm flex items-center gap-1">
-          <Plus className="w-4 h-4" />
-          {t("addCustomer")}
-        </button>
-      </form>
+      {subTab === "active" && (
+        <form onSubmit={handleAdd} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-3">
+          <input
+            required
+            placeholder={lang === "ar" ? "اسم العميل" : "Customer Name"}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="flex-1 min-w-[180px] bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+          />
+          <input
+            placeholder={lang === "ar" ? "رقم الهاتف" : "Phone"}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className="w-48 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+          />
+          <button type="submit" className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm flex items-center gap-1">
+            <Plus className="w-4 h-4" />
+            {t("addCustomer")}
+          </button>
+        </form>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {customers.map((c) => {
+        {visibleCustomers.map((c) => {
           const bal = Number(c.balance);
           return (
             <div key={c.id} className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800 space-y-3">
@@ -111,17 +171,27 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
                 </div>
               </div>
               <div className="flex gap-2">
-                <button
-                  onClick={() => setPayTarget(c)}
-                  className="flex-1 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold"
-                >
-                  {t("repayDebt")}
-                </button>
+                {!c.archived_at && (
+                  <button
+                    onClick={() => setPayTarget(c)}
+                    className="flex-1 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-bold"
+                  >
+                    {t("repayDebt")}
+                  </button>
+                )}
                 <button
                   onClick={() => openLedger(c)}
                   className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
                 >
                   Ledger
+                </button>
+                <button
+                  onClick={() => handleArchiveToggle(c)}
+                  title={c.archived_at ? t("restore") : t("archive")}
+                  className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1"
+                >
+                  {c.archived_at ? <ArchiveRestore className="w-3.5 h-3.5 text-emerald-300" /> : <Archive className="w-3.5 h-3.5 text-amber-300" />}
+                  {c.archived_at ? t("restore") : t("archive")}
                 </button>
               </div>
             </div>
@@ -143,8 +213,8 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
               onChange={(e) => setPayAmount(e.target.value)}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
-            <div className="grid grid-cols-3 gap-2">
-              {(["cash", "wallet", "card"] as const).map((pm) => (
+            <div className="grid grid-cols-4 gap-2">
+              {(["cash", "wallet", "card", "instapay"] as const).map((pm) => (
                 <button
                   key={pm}
                   type="button"
