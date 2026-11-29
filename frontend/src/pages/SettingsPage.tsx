@@ -20,19 +20,20 @@ import {
 import { ApiError, apiFetch } from "../api/client";
 import { DeviceQrModal } from "../components/DeviceQrModal";
 import { getT } from "../i18n/translations";
-import type {
-  DeviceFloor,
-  DevicePriceHistory,
-  DeviceType,
-  Lang,
-  MenuItem,
-  OfflineTerminal,
-  PermissionKey,
-  Promotion,
-  RewardRule,
-  TenantSettingsFull,
-  User,
-  UserRole,
+import {
+  ALL_PERMISSIONS,
+  type DeviceFloor,
+  type DevicePriceHistory,
+  type DeviceType,
+  type Lang,
+  type MenuItem,
+  type OfflineTerminal,
+  type Promotion,
+  type RewardRule,
+  type StaffPermission,
+  type TenantSettingsFull,
+  type User,
+  type UserRole,
 } from "../types";
 import { formatDateTime, formatMoney } from "../utils/format";
 
@@ -56,18 +57,7 @@ type SettingsTab =
   | "offline"
   | "data";
 
-const ALL_PERMISSION_KEYS: PermissionKey[] = [
-  "dashboard_sessions",
-  "cafeteria",
-  "shift_management",
-  "apply_discounts",
-  "finance",
-  "inventory",
-  "reports",
-  "devices_rates",
-  "staff",
-  "system_settings",
-];
+const ALL_PERMISSION_KEYS: readonly StaffPermission[] = ALL_PERMISSIONS;
 
 export function SettingsPage({
   devices,
@@ -91,12 +81,9 @@ export function SettingsPage({
 
   // Devices & DeviceTypes & Price History
   const [deviceTypes, setDeviceTypes] = useState<DeviceType[]>([]);
-  const [dtCode, setDtCode] = useState("");
-  const [dtNameAr, setDtNameAr] = useState("");
-  const [dtNameEn, setDtNameEn] = useState("");
-  const [dtSingle, setDtSingle] = useState("60");
-  const [dtMulti, setDtMulti] = useState("80");
-  const [dtMatch, setDtMatch] = useState("25");
+  const [dtName, setDtName] = useState("");
+  const [dtIcon, setDtIcon] = useState("Gamepad2");
+  const [dtColor, setDtColor] = useState("cyan");
 
   const [devName, setDevName] = useState("");
   const [devType, setDevType] = useState("PS5");
@@ -130,7 +117,7 @@ export function SettingsPage({
   const [staffUsername, setStaffUsername] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffRole, setStaffRole] = useState<UserRole>("staff");
-  const [staffPerms, setStaffPerms] = useState<PermissionKey[]>([
+  const [staffPerms, setStaffPerms] = useState<StaffPermission[]>([
     "dashboard_sessions",
     "cafeteria",
     "shift_management",
@@ -213,17 +200,12 @@ export function SettingsPage({
       await apiFetch("/api/v1/device-types", {
         method: "POST",
         body: JSON.stringify({
-          code: dtCode.toUpperCase(),
-          name_ar: dtNameAr || dtCode,
-          name_en: dtNameEn || dtCode,
-          default_rate_single: dtSingle,
-          default_rate_multi: dtMulti,
-          default_rate_match: dtMatch,
+          name: dtName,
+          icon: dtIcon || "Gamepad2",
+          color: dtColor || "cyan",
         }),
       });
-      setDtCode("");
-      setDtNameAr("");
-      setDtNameEn("");
+      setDtName("");
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
@@ -420,7 +402,7 @@ export function SettingsPage({
     }
   };
 
-  const togglePerm = (p: PermissionKey) => {
+  const togglePerm = (p: StaffPermission) => {
     setStaffPerms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
@@ -705,8 +687,8 @@ export function SettingsPage({
             <form onSubmit={handleAddDevice} className="grid grid-cols-2 md:grid-cols-6 gap-2">
               <input required placeholder="PS5 - 03" value={devName} onChange={(e) => setDevName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
               <select value={devType} onChange={(e) => setDevType(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs">
-                {(deviceTypes.length > 0 ? deviceTypes.map((dt) => dt.code) : ["PS5", "VIP", "PS4", "PC", "BILLIARDS"]).map((code) => (
-                  <option key={code} value={code}>{code}</option>
+                {(deviceTypes.length > 0 ? deviceTypes.map((dt) => dt.name) : ["PS5", "VIP", "PS4", "PC", "BILLIARDS"]).map((dtNameOpt) => (
+                  <option key={dtNameOpt} value={dtNameOpt}>{dtNameOpt}</option>
                 ))}
               </select>
               <input type="number" required value={rateSingle} onChange={(e) => setRateSingle(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs" />
@@ -751,13 +733,10 @@ export function SettingsPage({
 
           <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-bold text-white text-sm">Custom Device Types ({deviceTypes.length})</h3>
-            <form onSubmit={handleAddDeviceType} className="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs">
-              <input required placeholder="CODE (VR)" value={dtCode} onChange={(e) => setDtCode(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
-              <input placeholder="Name EN" value={dtNameEn} onChange={(e) => setDtNameEn(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
-              <input placeholder="الاسم" value={dtNameAr} onChange={(e) => setDtNameAr(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
-              <input type="number" value={dtSingle} onChange={(e) => setDtSingle(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
-              <input type="number" value={dtMulti} onChange={(e) => setDtMulti(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
-              <input type="number" value={dtMatch} onChange={(e) => setDtMatch(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <form onSubmit={handleAddDeviceType} className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+              <input required placeholder="Name (VR Arena)" value={dtName} onChange={(e) => setDtName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input placeholder="Icon (Gamepad2)" value={dtIcon} onChange={(e) => setDtIcon(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <input placeholder="Color (cyan)" value={dtColor} onChange={(e) => setDtColor(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
               <button type="submit" className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold">
                 + Type
               </button>
@@ -1049,11 +1028,11 @@ export function SettingsPage({
               {priceHistory.map((ph) => (
                 <div key={ph.id} className="p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800 flex justify-between">
                   <div>
-                    <div className="text-white font-semibold">{ph.changed_by_name}</div>
-                    <div className="text-slate-400">{formatDateTime(ph.changed_at, lang)}</div>
+                    <div className="text-white font-semibold">{ph.changed_by_id}</div>
+                    <div className="text-slate-400">{formatDateTime(ph.created_at, lang)}</div>
                   </div>
                   <div className="text-cyan-300 font-mono text-end">
-                    S: {ph.rate_single} / M: {ph.rate_multi} / Match: {ph.rate_match}
+                    S: {ph.single_rate} / M: {ph.multi_rate}
                   </div>
                 </div>
               ))}
