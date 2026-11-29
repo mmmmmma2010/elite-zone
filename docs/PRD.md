@@ -1,105 +1,75 @@
-# Product Requirements Document (PRD) — PS-Cafe-Pro
+# Product Requirements Document (PRD) — PS-Cafe-Pro v2.0
 
-**Version:** 1.0  
-**Primary Language / UI Direction:** Arabic-first (RTL), with full English (LTR) toggle  
-**Target Domain:** PlayStation Lounges, Gaming Cafés, Billiards & Accompanying Cafeterias
+## 1. Product Vision
+**PS-Cafe-Pro** is a full-stack, bilingual (**Arabic RTL first + English LTR**), multi-tenant SaaS & PWA POS system purpose-built for PlayStation lounges, gaming arenas, VIP rooms, PC stations, and billiards cafés in Egypt and MENA.
 
----
-
-## 1. Problem Statement & Vision
-
-### The Problem ("حنفية الخسارة" — Revenue Leakage in Gaming Cafés)
-PlayStation cafés and gaming lounges commonly lose 15%–30% of net profit due to manual tracking, paper logs, spreadsheets, or generic retail POS tools that were not built for time-based console billing:
-1. **Unrecorded or Manipulated Time:** Cashiers letting friends play without starting a timer, editing end times manually, or failing to adjust rates when two players become four (Single → Multi).
-2. **Untracked Cafeteria Consumption:** Drinks and snacks served to rooms during busy rushes are forgotten at checkout or collected in cash without ringing a bill.
-3. **Blind Cash Register Leakage:** Handing over shifts without matching expected drawer cash against actual cash makes shortages invisible until end-of-month losses appear.
-4. **Silent Inventory Shrinkage:** Without recipe-level raw material deduction (grams of coffee, ml of milk, cans of soda), owners cannot tell whether missing stock was sold, spilled, or stolen.
-
-### The Vision
-**PS-Cafe-Pro** closes every revenue leak ("قفل حنفية الخسارة") by unifying **server-authoritative session timers**, **idempotent cafeteria POS**, **recipe-based inventory & COGS tracking**, **blind cashier shift reconciliation**, and an **immutable audit log** in one fast, Arabic-first RTL dark-mode web application.
+It replaces scattered spreadsheets and manual timers with accurate segmented time billing, self-service device QR ordering with staff confirmation, split-tender invoicing, treasury cashflow control, inventory shortages tracking, and SaaS subscription management.
 
 ---
 
-## 2. User Personas & Roles
+## 2. Target Personas & 10 Granular Permissions
 
-| Role | Arabic Title | Primary Responsibilities | Restrictions |
-|---|---|---|---|
-| **Owner** | صاحب المكان | Full system control: P&L reports, device pricing, staff accounts, shift variance audits, voids, discounts, inventory purchases & stocktakes. | None. |
-| **Manager** | المشرف | Floor oversight, inventory stocktakes & purchases, manager-approved order voids, session discounts, pause/resume overrides, shift inspection. | Cannot manage Owner/Staff roles or delete audit history. |
-| **Cashier** | الكاشير | Opens shift, starts/transfers/checks out gaming sessions, switches Single ↔ Multi, takes café orders, records shift expenses, performs **blind** shift close. | Cannot void confirmed orders, cannot apply discounts, cannot edit historical records, and **cannot see expected cash** before closing their shift. |
-
----
-
-## 3. Functional Requirements & Acceptance Criteria
-
-### FR-1: Live Rooms & Devices Floor Grid
-- **Devices supported:** `PS5`, `PS4`, `VIP`, `PC`, `BILLIARDS`.
-- Each device stores distinct hourly rates for **Single** (`فردي`), **Multi** (`زوجي/مالتي`), and **Match** (`مباراة`).
-- Real-time floor grid displays color-coded status cards (`available` emerald, `occupied` amber, `paused` slate, `maintenance` gray, `expired` pulsing crimson).
-- **Acceptance Criteria:**
-  - Live timers render from server UTC `started_at` timestamps; refreshing the browser or opening another tab never resets or drifts a timer.
-  - Timed countdown sessions emit an audible & visual alert at the counter when `planned_minutes` elapses.
-  - All connected browser tabs receive instant WebSocket updates via `/ws/floor` on session start, mode switch, transfer, or checkout.
-
-### FR-2: Segmented Session Billing Engine
-- **Billing Modes:**
-  - **Open Time (`مفتوح`):** Runs until stopped; billed per minute (with configurable rounding interval, default 1 min).
-  - **Timed Countdown (`وقت محدد`):** Presets (30, 60, 90, 120 min) or custom duration; alerts upon expiry while continuing to track overtime if not closed.
-  - **Per Match (`مباراة`):** Increments discrete match units at `rate_match`.
-- **Mid-Session Mode Switching (Single ↔ Multi):**
-  - Switching mode closes the current `SessionSegment`, freezes its exact `subtotal`, and opens a new `SessionSegment` at the new rate from server `now()`.
-- **Device Transfer (`نقل جهاز`):**
-  - Moves an active session (and all attached café orders) from an occupied device to any `available` device; closes the old device's segment and starts a new segment at the target device's rate, recording an audit log entry.
-- **Checkout & Settlement:**
-  - Aggregates `gaming_total + orders_total - discount_amount = grand_total`.
-  - Payment methods: `cash` (نقدي), `wallet` (محفظة إلكترونية), `card` (بطاقة), `credit` (آجل على حساب عميل).
-  - Discounts (`discount_amount > 0`) require `manager` or `owner` role and a mandatory `discount_reason`.
-
-### FR-3: Cafeteria POS & Idempotent Orders
-- **Order Types:**
-  - **Session-Linked (`طلب غرفة`):** Attached to an active/paused session and settled together at session checkout.
-  - **Takeaway / Walk-in (`تيك أواي`):** Settled immediately via `cash`, `wallet`, or `card`.
-- **Idempotency Protection:**
-  - Every `POST /api/v1/orders` request carries a client-generated `Idempotency-Key` (UUID). Re-submitting the same key (double-click, flaky Wi-Fi retry) returns the original order with HTTP 200 without duplicate billing or duplicate stock deduction.
-- **Audited Voids:**
-  - Only `manager` or `owner` can void a `confirmed` order, providing a mandatory `reason`. Voiding restores recipe ingredients to stock (`void_restore`) and writes an immutable `AuditLog`.
-
-### FR-4: Recipe-Based Inventory & COGS
-- Supports both packaged items (e.g., 1 Pepsi can = `1 pcs`) and composite recipes (e.g., Turkish Coffee = `12 g` coffee beans + `10 g` sugar).
-- Each menu item dynamically computes **COGS** (`∑ qty_required × unit_cost`) and **profit margin**.
-- Stock is deducted atomically inside the order database transaction; items dropping at or below `min_threshold` trigger a low-stock alert over WebSocket and in the header badge.
-- Purchases and manual stocktake adjustments require `manager`/`owner` role and record a `StockMovement` + `AuditLog`.
-
-### FR-5: Mandatory Blind Shift Open/Close & Cash Reconciliation
-- A cashier or manager must have an `open` shift before starting sessions, creating orders, recording expenses, or collecting customer debt repayments.
-- **Opening:** Cashier declares `opening_float` (العهدة الافتتاحية).
-- **Blind Enforcement:** While the shift is `open`, `GET /api/v1/shifts/current` hides `expected_cash` and `cash_breakdown` from `cashier` users (`null`) so the cashier must count the physical drawer honestly.
-- **Closing:** Cashier submits `actual_cash` and optional notes. Server computes:
-  $$\text{expected\_cash} = \text{opening\_float} + \text{cash\_sales} + \text{cash\_debt\_repayments} - \text{expenses}$$
-  $$\text{variance} = \text{actual\_cash} - \text{expected\_cash}$$
-  Negative variance is flagged as **shortage (`عجز`)**; positive variance is flagged as **surplus (`زيادة`)**.
-
-### FR-6: Shift Expenses & Customer Accounts (`آجل`)
-- **Expenses:** Cashiers/Managers log cash paid out of the drawer (ice, cleaning, maintenance, tips) with category & description; deducted from shift `expected_cash`.
-- **Customers:** Directory tracking `balance` (negative = owed debt / `آجل`; positive = prepaid credit). Checkout with `credit` debits customer balance; repayments (`cash`/`wallet`/`card`) credit balance and add cash repayments to active shift drawer if paid in cash.
-
-### FR-7: Reports, Audit Log & 80mm Thermal Receipts
-- **Owner/Manager Reports:** Date-range P&L summary (`gaming_revenue`, `cafeteria_revenue`, `discounts`, `net_revenue`, `cafeteria_cogs`, `expenses`, `net_profit`), per-device utilization & revenue, shift variance history, filterable immutable audit log, and UTF-8 BOM CSV export (Excel Arabic compatible).
-- **80mm Thermal Receipt:** Dedicated `@media print` receipt view showing café name, receipt ID, device & segment breakdown, café items, discount, grand total, payment method, cashier name, and timestamp.
-
-### FR-8: Per-Device QR Self-Ordering
-- Every gaming station/room has a unique URL-safe `qr_token` and a printable `80mm` SVG QR sticker (`GET /api/v1/devices/{id}/qr.svg`).
-- **Guest Mobile Flow (`/order/{qr_token}`):** Players scan the QR sticker with their phone (no login required) to view the active menu, submit drink/snack orders with optional preparation notes (`customer_note`), and inspect their live running session receipt (`gaming_total + orders_total = grand_total`).
-- **Session Linking & Safeguards:** Guest QR orders only succeed when the device has an `active` session, link automatically to `session.id`, deduct recipe inventory atomically, broadcast a real-time `qr_order_created` alert + audio chime to the cashier counter, and support `Idempotency-Key` deduplication and Owner/Manager QR token rotation (`regenerate-qr`).
+### 2.1 Roles & Role Presets
+- **`super_admin`**: Platform SaaS operator (provisions tenants, manages plans, reviews InstaPay proofs, broadcasts announcements, impersonates tenants cleanly).
+- **`owner` / `admin`**: Full access to all 10 permissions inside a tenant workspace.
+- **`manager`**: Elevated operational preset across floor, café, finance, inventory, reports, and device pricing.
+- **`staff` / `cashier` / `custom`**: Customizable via checkboxes across the **10 granular permissions**:
+  1. `dashboard_sessions` — Floor control, sessions, QR confirmation, customer tabs
+  2. `cafeteria` — Walk-in / Takeaway POS, kitchen/barista orders
+  3. `shift_management` — Open/close shifts, blind count, X-Report
+  4. `apply_discounts` — Apply discounts at session checkout
+  5. `finance` — Treasury ledger (`INCOME` / `EXPENSE`) & cashflow balance
+  6. `inventory` — Raw materials, COGS recipes, packaged stock, shortages, movements
+  7. `reports` — Summary KPIs, Invoices explorer, Audit log, CSV/Excel exports
+  8. `devices_rates` — Devices, custom DeviceTypes, rate updates + price history, Promotions, Rewards
+  9. `staff` — Create/edit staff accounts and toggle permissions
+  10. `system_settings` — Tenant billing/print preferences, offline primary terminal, backup/restore/reset
 
 ---
 
-## 4. Non-Functional Requirements
+## 3. Core Functional Modules
 
-| Category | Requirement |
-|---|---|
-| **Precision** | All currency, hourly rates, COGS, and stock quantities stored as `NUMERIC(10, 2)` and calculated with Python `Decimal` (`ROUND_HALF_UP`). |
-| **Security** | Argon2id password hashing, HS256 JWT in `HttpOnly` `SameSite=Lax` cookies, strict server-side RBAC, append-only `audit_logs`. |
-| **Concurrency** | PostgreSQL row-level locking (`SELECT ... FOR UPDATE`) on device/session mutations and inventory deductions to prevent double-booking or race conditions. |
-| **Usability** | Arabic-first RTL layout, instant keyboard-friendly POS flow, dark theme optimized for dimly lit gaming cafés, responsive down to tablet screens. |
-| **Deployability** | Single `docker compose up --build` spins up PostgreSQL 16 + FastAPI + compiled React SPA for either local café LAN PCs or cloud hosting (Railway/Render). |
+### 3.1 Live Floor, Custom Device Types & Gaming Sessions
+- **17 Seeded System `DeviceType`s + Custom Types**: Covers `PS5`, `VIP`, `PS4`, `PC`, `BILLIARDS`, and 12 additional gaming/lounge room presets, plus custom café types.
+- **Session Timing Modes**: Open Time, Timed (countdown with expiry alert + `Extend Time` button), and Per-Match (`+1 Match`, guarded by `supports_matches`).
+- **Mid-Session Timeline (`SessionSegment`)**: Switch `Single ↔ Multi` cleanly without losing prior minutes; pause/resume excluding paused time; transfer active session + linked orders to another available station; attach customer mid-session.
+- **Time-Window Promotions (`Promotion`)**: Percentage or fixed hourly price discounts scoped to `ALL_HOURLY`, `DEVICE_TYPE`, or `DEVICE` (never applied on Per-Match billing).
+- **Loyalty Reward Rules (`RewardRule`)**: Earn `FREE_TIME` or `FREE_DRINK` after meeting `threshold_minutes` on the live session, redeemed in-session with audit logging.
+- **Price History (`DevicePriceHistory`)**: Every rate change logs old/new rates and actor.
+
+### 3.2 Device QR Self-Service Ordering (Pending Approval Workflow)
+- Each device has a unique rotatable `qr_token` mapped to `/order/<token>` and `/menu/<token>`.
+- Printable QR sticker modal (`58mm` / `80mm` / `A4` support) and one-click token regeneration.
+- Guests view menu prices, see their live running session bill, and place a drink/snack order with notes.
+- QR orders enter status **`pending`** and trigger real-time WebSocket (`qr_order_created`) + chime alerts on the floor dashboard.
+- Staff click **Confirm** (`POST /orders/{id}/confirm`, deducts inventory/stock and posts to session bill) or **Reject** (`POST /orders/{id}/reject`).
+
+### 3.3 Cafeteria POS & Dual-Model Inventory
+- **Made-to-Order Products**: Linked via `RecipeIngredient` BOM (e.g., Turkish Coffee deducts coffee beans + sugar in grams, calculates live unit COGS and profit margin).
+- **Packaged Products**: Fixed unit inventory (`stock_qty`, `min_stock_threshold`) with stock status pills (`IN_STOCK`, `LOW`, `OUT_OF_STOCK`).
+- **Shortages & Movements**: Dedicated tabs showing low/out-of-stock products + raw materials and immutable `StockMovement` logs.
+
+### 3.4 Invoices (`SES-` / `CAF-`), Service Charge, Round-to-5 & Split Tender
+- Billing formula:
+  1. `subtotal = gaming_total + orders_total`
+  2. `total_after_discount = max(0, subtotal - discount_amount)`
+  3. Optional **Service Charge** (`PERCENTAGE` or `FIXED`) on `total_after_discount`
+  4. Optional **Round up to nearest 5 EGP** (`CEIL(x / 5) * 5`)
+- **Split-Tender Checkout**: Distribute total across `cash`, `card`, `wallet`, `instapay`, and `credit` (linked customer tab).
+- Generates formal **`SES-YYYYMMDD-NNNN`** (session) or **`CAF-YYYYMMDD-NNNN`** (takeaway) invoices with `InvoicePayment` lines.
+- Authorized staff can search and cancel invoices with a mandatory reason.
+
+### 3.5 Shifts, X-Report, Treasury & Customer Tabs
+- **Shift Reconciliation**: Tracks `opening_float`, `cash_sales`, `card_sales`, `wallet_sales`, `instapay_sales`, `non_cash_total`, `credit_sales`, `credit_consumed`, `gaming_total`, `cafeteria_total`, `other_income`, debt repayments, expenses, and `expected_cash`. Cashiers perform blind closing counts.
+- **X-Report**: Live mid-shift printable snapshot without closing the shift.
+- **Treasury Ledger (`FinanceTransaction`)**: Non-shift/treasury `INCOME` & `EXPENSE` entries filterable by type and employee with running treasury balance KPIs.
+- **Customers**: Track customer balance (tab debt vs prepaid credit), accept repayments across payment methods, view ledger, and **Archive / Restore** customers cleanly.
+
+### 3.6 Settings Hub, Data Management & PWA Offline Mode
+- **9-Tab Settings Hub**: General & Security (change password revoking open JWT sessions via `token_version`), Discount & Service, Receipt Printing (`58MM` / `80MM` / `A4`, header, footer, copies, auto-print), Devices & Types, Promotions, Rewards, Staff & 10 Permissions, Offline Primary Terminal registration + sync, and Sensitive Data Management (JSON backup, import preview/apply preserving owner credentials, >90d cleanup, wipe billing, factory reset).
+- **PWA + Connectivity Probe**: `manifest.webmanifest`, live `/api/v1/health/offline-probe` indicator (`Online` / `Checking...` / `Offline`), and `/api/v1/offline/sync`.
+
+### 3.7 Platform Super-Admin & Subscriptions
+- **SaaS Plans**: Monthly (`350 EGP`), Yearly (`3000 EGP`), Lifetime (`4800 EGP`) + 7-day default free trial banner with countdown.
+- **InstaPay Upgrade Workflow**: Tenants submit upgrade requests + transfer proof references; `super_admin` approves (activating subscription dates) or rejects with reason.
+- **Super-Admin Console**: Platform vitals, Provision Tenant, Impersonation (`Login As` / `Exit Impersonation` banner), Announcements broadcast, Alerts, and Offline Terminals view.

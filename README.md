@@ -1,68 +1,59 @@
-# PS-Cafe-Pro
+# PS-Cafe-Pro v2.0
 
-**Arabic-First (RTL) Gaming Lounge, PlayStation Café & Cafeteria POS Management System**  
-*Built to eliminate revenue leakage ("قفل حنفية الخسارة") through server-authoritative timers, segmented Single/Multi/Match billing, per-device QR code self-ordering linked to live session receipts, idempotent cafeteria orders, recipe-based COGS inventory, blind cashier shift closing, and an immutable audit log.*
+A complete **Arabic-first (RTL) + English (LTR)** PlayStation Lounge, Gaming Arena & Café POS platform powered by **FastAPI + SQLAlchemy 2.0 + PostgreSQL 16 + React 19 + TypeScript + Tailwind CSS + Docker**.
 
 ---
 
-## Documentation
+## Core Modules (v2.0)
 
-Full product and engineering documentation lives in [`docs/`](docs/):
-- [**Product Requirements Document (PRD)**](docs/PRD.md) — Problem statement, personas, functional requirements, and acceptance criteria.
-- [**Entity-Relationship Diagram & Data Dictionary (ERD)**](docs/ERD.md) — Mermaid ERD, 17 tables, constraints, and financial invariants.
-- [**System Architecture & Design**](docs/ARCHITECTURE.md) — Component diagram, sequence diagrams, billing formulas, RBAC matrix, and WebSocket protocol.
-- [**REST & WebSocket API Reference**](docs/API.md) — Endpoints, roles, headers (`Idempotency-Key`), and error envelopes.
-- [**Deployment & Operations Guide**](docs/DEPLOYMENT.md) — Docker Compose, Railway/Render hosting, backups, and CI pipeline.
+- **Multi-Tenant Floor & 17+ Device Types**: Live segmented timer (`Open`, `Timed + Extend`, `Per-Match`), `Single ↔ Multi` billing timeline, session pause/transfer, device rate history, time-window `Promotions`, and `RewardRule` redemptions.
+- **Self-Service Device QR Ordering (Pending Approval)**: Each station exposes `/order/<token>` and `/menu/<token>`. Guests view their live running receipt and send orders that land as `pending` for staff **Confirm / Reject** with real-time WebSocket + sound alerts.
+- **Cafeteria POS & Dual Inventory**: Walk-in takeaway POS + session café orders, supporting both **Made-to-Order** recipe BOM (auto-COGS) and **Packaged** stock (`IN_STOCK` / `LOW` / `OUT_OF_STOCK`), plus dedicated **Shortages** & **Stock Movements** logs.
+- **Invoices (`SES-` / `CAF-`), Service Charge & Split Tender**: Optional service charge (`%` or fixed), optional round-to-5 EGP, split payments across `cash`, `card`, `wallet`, `instapay`, and `credit`, plus an Invoices Explorer with cancellation auditing.
+- **Shifts, X-Report, Treasury & Customer Tabs**: Blind shift closing variance, printable mid-shift **X-Report**, standalone Treasury ledger (`INCOME`/`EXPENSE`), and customer credit/debt tabs with archive/restore.
+- **Reports & Exports**: Revenue/profit KPIs, station utilization, immutable Audit Log, CSV export, and formatted **Excel (`.xlsx`)** export.
+- **10 Granular Staff Permissions & Settings Hub**: Role presets (`owner`, `manager`, `staff`, `cashier`, `custom`) across 10 permission keys, password change (`token_version` invalidation), 58mm/80mm/A4 receipt settings, JSON backup/import, cleanup/wipe/reset.
+- **PWA Offline Sync & Super-Admin SaaS Console**: Live `/api/v1/health/offline-probe` indicator, primary offline terminal sync, 7-day Trial + Monthly/Yearly/Lifetime plans with InstaPay proof approval, and `super_admin` tenant provisioning & impersonation (`Login As`).
 
 ---
 
 ## Quick Start (Docker Compose)
 
-1. Copy environment variables:
-   ```bash
-   cp .env.example .env
-   ```
-2. Build and launch PostgreSQL 16 + FastAPI + React RTL UI:
-   ```bash
-   docker compose up -d --build
-   ```
-3. Open the app in your browser:
-   - **Web App:** `http://localhost:8000/`
-   - **Guest QR Ordering (per device):** `http://localhost:8000/order/<qr_token>` (printable SVG QR stickers are available on every device card and in Settings)
-   - **API Health:** `http://localhost:8000/api/v1/health`
-   - **OpenAPI Docs:** `http://localhost:8000/docs`
+```bash
+docker compose up --build -d
+```
 
-### Demo Accounts (Seeded Automatically when `SEED_DEMO_DATA=true`)
+Open **http://localhost:8000** in your browser. Alembic migrations (`0001` → `0003`) and initial seeding run automatically on startup.
 
-| Role | Username | Password | Capabilities |
-|---|---|---|---|
-| **Owner** (`صاحب المكان`) | `owner` | `owner123` | Full access, P&L reports, devices/rates, staff management, voids, discounts |
-| **Manager** (`مشرف`) | `manager` | `manager123` | Operations, inventory/recipes, voids, discounts, shift inspection |
-| **Cashier** (`كاشير`) | `cashier` | `cashier123` | Open shift, sessions, POS orders, expenses, **blind** shift close |
+### Seeded Demo Accounts
+
+| Role | Username | Password |
+| :--- | :--- | :--- |
+| Platform Super-Admin | `superadmin` | `superadmin123` |
+| Café Owner | `owner` | `owner123` |
+| Manager | `manager` | `manager123` |
+| Cashier | `cashier` | `cashier123` |
 
 ---
 
-## Running Tests & Linters
+## Documentation
 
-### Backend (`pytest` + `ruff`)
-```bash
-cd backend
-pip install -r requirements.txt
-ruff check app tests
-pytest -v
-```
-
-### Frontend (`tsc` + `vitest` + `vite build`)
-```bash
-cd frontend
-npm install
-npx tsc --noEmit
-npm test
-npm run build
-```
+- [Product Requirements (PRD)](./docs/PRD.md)
+- [Entity Relationship Diagram (ERD — 29 Entities)](./docs/ERD.md)
+- [System Architecture](./docs/ARCHITECTURE.md)
+- [API Reference](./docs/API.md)
+- [Deployment Guide](./docs/DEPLOYMENT.md)
 
 ---
 
-## Environment Variables
+## Running Tests (via Docker)
 
-See [`.env.example`](.env.example) for all supported variables (`DATABASE_URL`, `JWT_SECRET`, `DEFAULT_CURRENCY`, `BILLING_ROUNDING_MINUTES`, `SEED_DEMO_DATA`).
+```bash
+# Backend Lint & Pytest
+docker compose build
+docker run --rm -v "$(pwd)/backend:/app" gamingcafe-app:latest sh -c "ruff check app tests && pytest -v"
+
+# Frontend Typecheck & Vitest
+docker build --target frontend-builder -t ps-cafe-frontend-test .
+docker run --rm ps-cafe-frontend-test sh -c "npx tsc --noEmit && npm test"
+```

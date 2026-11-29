@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CommandPalette } from "../components/CommandPalette";
 import { translations } from "../i18n/translations";
 import { GuestQrOrderPage } from "../pages/GuestQrOrderPage";
 import { LoginPage } from "../pages/LoginPage";
@@ -48,7 +49,17 @@ describe("PS-Cafe-Pro Frontend", () => {
         orders_total: "25.00",
         grand_total: "55.00",
         categories: [{ id: "cat-1", name_ar: "مشروبات ساخنة", name_en: "Hot Drinks", sort_order: 1 }],
-        items: [{ id: "item-1", category_id: "cat-1", name_ar: "قهوة تركي", name_en: "Turkish Coffee", price: "25.00" }],
+        items: [
+          {
+            id: "item-1",
+            category_id: "cat-1",
+            name_ar: "قهوة تركي",
+            name_en: "Turkish Coffee",
+            price: "25.00",
+            made_to_order: true,
+            stock_status: "IN_STOCK",
+          },
+        ],
         session_orders: [],
       }),
     });
@@ -60,5 +71,46 @@ describe("PS-Cafe-Pro Frontend", () => {
     });
     expect(screen.getByText("قهوة تركي")).toBeInTheDocument();
     expect(screen.getByText(/55\.00 ج\.م/)).toBeInTheDocument();
+  });
+
+  it("renders CommandPalette with navigation tabs, devices, and customers", () => {
+    render(
+      <CommandPalette
+        open={true}
+        lang="en"
+        devices={[
+          {
+            id: "dev-1",
+            name: "PS5 - 01",
+            device_type: "PS5",
+            rate_single: "60.00",
+            rate_multi: "80.00",
+            rate_match: "25.00",
+            supports_matches: true,
+            status: "available",
+            sort_order: 1,
+            qr_token: "tok-1",
+            active_session: null,
+          },
+        ]}
+        customers={[
+          {
+            id: "cust-1",
+            name: "Ahmed Ali",
+            phone: "01000000001",
+            balance: "0.00",
+            notes: null,
+            archived_at: null,
+            created_at: "2026-11-28T14:00:00Z",
+          },
+        ]}
+        availableTabs={[{ id: "floor", label: "Floor" }]}
+        onClose={vi.fn()}
+        onNavigate={vi.fn()}
+      />,
+    );
+    expect(screen.getByPlaceholderText("Search pages, stations, or customers...")).toBeInTheDocument();
+    expect(screen.getByText("PS5 - 01")).toBeInTheDocument();
+    expect(screen.getByText("Ahmed Ali")).toBeInTheDocument();
   });
 });
