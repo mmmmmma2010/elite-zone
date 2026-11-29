@@ -578,7 +578,7 @@ def _compute_purchase_needs(
     start_dt, end_dt = _date_bounds(from_date, to_date)
     stmt = select(StockMovement).where(
         StockMovement.tenant_id == tid,
-        StockMovement.movement_type == "sale_deduction",
+        StockMovement.movement_type.in_(["sale", "sale_deduction"]),
         StockMovement.inventory_item_id.is_not(None),
     )
     if start_dt:
