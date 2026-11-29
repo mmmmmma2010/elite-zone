@@ -1,9 +1,9 @@
-"""FastAPI application entrypoint, WebSocket floor hub, and static SPA server."""
+"""FastAPI application entrypoint, security headers, WebSocket floor hub, and static SPA server."""
 
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,7 +11,21 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.database import SessionLocal
 from app.realtime import floor_ws_manager
-from app.routers import auth, devices, finance, health, pos, public_qr, reports, sessions, shifts
+from app.routers import (
+    auth,
+    devices,
+    finance,
+    health,
+    offline,
+    platform,
+    pos,
+    promotions_rewards,
+    public_qr,
+    reports,
+    sessions,
+    settings as settings_router,
+    shifts,
+)
 from app.seed import seed_demo_data
 
 
@@ -31,9 +45,20 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="PS-Cafe-Pro API",
-        version="1.0.0",
+        version="2.0.0",
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), browsing-topics=()")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        return response
 
     app.add_middleware(
         CORSMiddleware,
@@ -45,13 +70,17 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(settings_router.router)
     app.include_router(devices.router)
+    app.include_router(promotions_rewards.router)
     app.include_router(sessions.router)
     app.include_router(pos.router)
     app.include_router(public_qr.router)
     app.include_router(shifts.router)
     app.include_router(finance.router)
     app.include_router(reports.router)
+    app.include_router(offline.router)
+    app.include_router(platform.router)
 
     @app.websocket("/ws/floor")
     async def websocket_floor(websocket: WebSocket) -> None:
