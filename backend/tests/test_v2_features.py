@@ -236,3 +236,29 @@ def test_finance_treasury_shortages_offline_and_platform_saas(client: TestClient
     exit_imp = client.post("/api/v1/platform/exit-impersonation")
     assert exit_imp.status_code == 200
     assert exit_imp.json()["impersonating"] is False
+
+    # Analytics & invoice line-item detail endpoints (as owner on default tenant)
+    login_as(client, "owner", "owner123")
+    prof = client.get("/api/v1/reports/product-profitability")
+    assert prof.status_code == 200
+    assert len(prof.json()) >= 1
+    assert prof.json()[0]["qty_sold"] >= 1
+
+    needs = client.get("/api/v1/reports/purchase-needs")
+    assert needs.status_code == 200
+    assert len(needs.json()) >= 1
+
+    invs = client.get("/api/v1/invoices").json()
+    assert len(invs) >= 1
+    inv_det = client.get(f"/api/v1/invoices/{invs[0]['id']}")
+    assert inv_det.status_code == 200
+    assert "line_items" in inv_det.json()
+
+    audit_q = client.get("/api/v1/reports/audit", params={"search": "treasury"})
+    assert audit_q.status_code == 200
+
+    shift_cur = client.get("/api/v1/shifts/current")
+    assert shift_cur.status_code == 200
+    if shift_cur.json():
+        bd = shift_cur.json()["cash_breakdown"]
+        assert "credit_topups" in bd and "debt_created" in bd and "debt_settled" in bd

@@ -387,3 +387,56 @@ async def regenerate_device_qr(
         sort_order=device.sort_order,
         active_session=None,
     )
+
+
+@router.delete("/{device_id}", status_code=204)
+async def delete_or_archive_device(
+    device_id: str,
+    user: User = Depends(require_permission("devices_rates")),
+    db: Session = Depends(get_db),
+) -> Response:
+    tid = effective_tenant_id(user)
+    device = db.scalar(select(Device).where(Device.id == device_id, Device.tenant_id == tid))
+    if not device:
+        raise api_error(404, "DEVICE_NOT_FOUND", "الجهاز غير موجود", "Device not found")
+
+    active_sess = db.scalar(
+        select(GamingSession).where(
+            GamingSession.device_id == device.id,
+            GamingSession.status.in_(["active", "paused"]),
+        )
+    )
+    if active_sess:
+        raise api_error(
+            409,
+            "DEVICE_OCCUPIED",
+            "لا يمكن حذف أو أرشفة جهاز أثناء جلسة نشطة",
+            "Cannot delete or archive station during an active session",
+        )
+
+    has_history = db.scalar(select(GamingSession.id).where(GamingSession.device_id == device.id).limit(1))
+    if has_history:
+        device.status = "offline"
+        write_audit_log(
+            db,
+            tenant_id=tid,
+            actor_id=user.id,
+            action="device_archived",
+            entity_type="device",
+            entity_id=device.id,
+            payload={"device_name": device.name},
+        )
+    else:
+        write_audit_log(
+            db,
+            tenant_id=tid,
+            actor_id=user.id,
+            action="device_deleted",
+            entity_type="device",
+            entity_id=device.id,
+            payload={"device_name": device.name},
+        )
+        db.delete(device)
+    db.commit()
+    await floor_ws_manager.broadcast("device_updated", device_id=device_id)
+    return Response(status_code=204)

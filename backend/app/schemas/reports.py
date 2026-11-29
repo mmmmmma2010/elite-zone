@@ -47,6 +47,13 @@ class InvoicePaymentDetailOut(BaseModel):
     amount: Decimal
 
 
+class InvoiceLineItemOut(BaseModel):
+    label: str
+    qty: str
+    unit_price: Decimal
+    total: Decimal
+
+
 class InvoiceOut(BaseModel):
     id: str
     invoice_number: str
@@ -70,6 +77,40 @@ class InvoiceOut(BaseModel):
     cancel_reason: str | None
     created_at: datetime
     payments: list[InvoicePaymentDetailOut]
+
+
+class InvoiceDetailOut(InvoiceOut):
+    device_name: str | None = None
+    device_type: str | None = None
+    customer_name: str | None = None
+    session_minutes: int | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    line_items: list[InvoiceLineItemOut] = []
+
+
+class ProductProfitabilityOut(BaseModel):
+    menu_item_id: str
+    name_ar: str
+    name_en: str
+    qty_sold: int
+    revenue: Decimal
+    cogs: Decimal
+    net_profit: Decimal
+    margin_pct: Decimal
+
+
+class PurchaseNeedOut(BaseModel):
+    inventory_item_id: str
+    name_ar: str
+    name_en: str
+    unit: str
+    consumed_qty: Decimal
+    current_qty: Decimal
+    min_threshold: Decimal
+    suggested_reorder_qty: Decimal
+    unit_cost: Decimal
+    estimated_cost: Decimal
 
 
 class CancelInvoiceRequest(BaseModel):

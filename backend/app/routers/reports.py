@@ -9,21 +9,25 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models.core import AuditLog, User
-from app.models.finance import Expense, FinanceTransaction, Invoice, Shift
-from app.models.gaming import Device
+from app.models.finance import Customer, Expense, FinanceTransaction, Invoice, InvoicePayment, Shift
+from app.models.gaming import Device, SessionSegment
 from app.models.gaming import Session as GamingSession
-from app.models.pos import InventoryItem, Order
+from app.models.pos import InventoryItem, MenuItem, Order, OrderItem, StockMovement
 from app.schemas.reports import (
     AuditLogOut,
     CancelInvoiceRequest,
     DeviceUtilizationOut,
+    InvoiceDetailOut,
+    InvoiceLineItemOut,
     InvoiceOut,
     InvoicePaymentDetailOut,
+    ProductProfitabilityOut,
+    PurchaseNeedOut,
     ReportsSummaryOut,
 )
 from app.security import effective_tenant_id, require_permission
@@ -70,6 +74,8 @@ def _serialize_invoice(inv: Invoice) -> InvoiceOut:
 def list_invoices(
     invoice_type: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    shift_id: str | None = Query(default=None),
+    payment_method: str | None = Query(default=None),
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
     search: str | None = Query(default=None),
@@ -90,6 +96,14 @@ def list_invoices(
         stmt = stmt.where(Invoice.invoice_type == invoice_type)
     if status:
         stmt = stmt.where(Invoice.status == status)
+    if shift_id:
+        stmt = stmt.where(Invoice.shift_id == shift_id)
+    if payment_method:
+        stmt = stmt.where(
+            select(InvoicePayment.id)
+            .where(InvoicePayment.invoice_id == Invoice.id, InvoicePayment.method == payment_method)
+            .exists()
+        )
     if start_dt:
         stmt = stmt.where(Invoice.created_at >= start_dt)
     if end_dt:
@@ -101,12 +115,12 @@ def list_invoices(
     return [_serialize_invoice(r) for r in rows]
 
 
-@router.get("/invoices/{invoice_id}", response_model=InvoiceOut)
+@router.get("/invoices/{invoice_id}", response_model=InvoiceDetailOut)
 def get_invoice(
     invoice_id: str,
     user: User = Depends(require_permission("reports")),
     db: Session = Depends(get_db),
-) -> InvoiceOut:
+) -> InvoiceDetailOut:
     tid = effective_tenant_id(user)
     inv = db.scalar(
         select(Invoice)
@@ -115,7 +129,90 @@ def get_invoice(
     )
     if not inv:
         raise api_error(404, "INVOICE_NOT_FOUND", "الفاتورة غير موجودة", "Invoice not found")
-    return _serialize_invoice(inv)
+
+    dev = db.get(Device, inv.device_id) if inv.device_id else None
+    cust = db.get(Customer, inv.customer_id) if inv.customer_id else None
+    line_items: list[InvoiceLineItemOut] = []
+    session_minutes: int | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+    if inv.session_id:
+        sess = db.scalar(
+            select(GamingSession)
+            .options(
+                selectinload(GamingSession.segments).selectinload(SessionSegment.device),
+                selectinload(GamingSession.orders).selectinload(Order.items),
+            )
+            .where(GamingSession.id == inv.session_id, GamingSession.tenant_id == tid)
+        )
+        if sess:
+            started_at = sess.started_at
+            ended_at = sess.ended_at
+            if started_at and ended_at:
+                total_sec = max(0.0, (ensure_utc(ended_at) - ensure_utc(started_at)).total_seconds() - sess.total_paused_seconds)
+                session_minutes = int(round(total_sec / 60))
+            for seg in sess.segments:
+                seg_dev = seg.device.name if seg.device else (dev.name if dev else "")
+                if seg.mode == "match":
+                    line_items.append(
+                        InvoiceLineItemOut(
+                            label=f"{seg_dev} · {seg.mode.upper()}",
+                            qty=f"{seg.match_count} match",
+                            unit_price=quantize_money(seg.rate_applied),
+                            total=quantize_money(seg.subtotal),
+                        )
+                    )
+                else:
+                    seg_mins = 0
+                    if seg.ended_at:
+                        seg_mins = max(1, int(round((ensure_utc(seg.ended_at) - ensure_utc(seg.started_at)).total_seconds() / 60)))
+                    line_items.append(
+                        InvoiceLineItemOut(
+                            label=f"{seg_dev} · {seg.mode.upper()}",
+                            qty=f"{seg_mins} min",
+                            unit_price=quantize_money(seg.rate_applied),
+                            total=quantize_money(seg.subtotal),
+                        )
+                    )
+            for ord_row in sess.orders:
+                if ord_row.status != "confirmed":
+                    continue
+                for oi in ord_row.items:
+                    line_items.append(
+                        InvoiceLineItemOut(
+                            label=oi.item_name_snapshot,
+                            qty=str(oi.qty),
+                            unit_price=quantize_money(oi.unit_price),
+                            total=quantize_money(oi.line_total),
+                        )
+                    )
+    elif inv.order_id:
+        ord_row = db.scalar(
+            select(Order).options(selectinload(Order.items)).where(Order.id == inv.order_id, Order.tenant_id == tid)
+        )
+        if ord_row:
+            for oi in ord_row.items:
+                line_items.append(
+                    InvoiceLineItemOut(
+                        label=oi.item_name_snapshot,
+                        qty=str(oi.qty),
+                        unit_price=quantize_money(oi.unit_price),
+                        total=quantize_money(oi.line_total),
+                    )
+                )
+
+    base = _serialize_invoice(inv)
+    return InvoiceDetailOut(
+        **base.model_dump(),
+        device_name=dev.name if dev else None,
+        device_type=dev.device_type if dev else None,
+        customer_name=cust.name if cust else None,
+        session_minutes=session_minutes,
+        started_at=started_at,
+        ended_at=ended_at,
+        line_items=line_items,
+    )
 
 
 @router.post("/invoices/{invoice_id}/cancel", response_model=InvoiceOut)
@@ -159,11 +256,31 @@ def reports_summary(
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
     shift_id: str | None = Query(default=None),
+    payment_method: str | None = Query(default=None),
     user: User = Depends(require_permission("reports")),
     db: Session = Depends(get_db),
 ) -> ReportsSummaryOut:
     tid = effective_tenant_id(user)
     start_dt, end_dt = _date_bounds(from_date, to_date)
+
+    inv_stmt = (
+        select(Invoice)
+        .options(selectinload(Invoice.payments))
+        .where(Invoice.tenant_id == tid, Invoice.status == "COMPLETED")
+    )
+    if start_dt:
+        inv_stmt = inv_stmt.where(Invoice.created_at >= start_dt)
+    if end_dt:
+        inv_stmt = inv_stmt.where(Invoice.created_at <= end_dt)
+    if shift_id:
+        inv_stmt = inv_stmt.where(Invoice.shift_id == shift_id)
+    if payment_method:
+        inv_stmt = inv_stmt.where(
+            select(InvoicePayment.id)
+            .where(InvoicePayment.invoice_id == Invoice.id, InvoicePayment.method == payment_method)
+            .exists()
+        )
+    invoices = db.scalars(inv_stmt).all()
 
     sess_stmt = select(GamingSession).where(GamingSession.tenant_id == tid, GamingSession.status == "closed")
     if start_dt:
@@ -172,6 +289,9 @@ def reports_summary(
         sess_stmt = sess_stmt.where(GamingSession.ended_at <= end_dt)
     if shift_id:
         sess_stmt = sess_stmt.where(GamingSession.shift_id == shift_id)
+    if payment_method:
+        matched_session_ids = {inv.session_id for inv in invoices if inv.session_id}
+        sess_stmt = sess_stmt.where(GamingSession.id.in_(matched_session_ids)) if matched_session_ids else sess_stmt.where(GamingSession.id == "")
     closed_sessions = db.scalars(sess_stmt).all()
 
     ord_stmt = select(Order).where(Order.tenant_id == tid, Order.status == "confirmed")
@@ -181,6 +301,15 @@ def reports_summary(
         ord_stmt = ord_stmt.where(Order.created_at <= end_dt)
     if shift_id:
         ord_stmt = ord_stmt.where(Order.shift_id == shift_id)
+    if payment_method:
+        matched_session_ids = {inv.session_id for inv in invoices if inv.session_id}
+        matched_order_ids = {inv.order_id for inv in invoices if inv.order_id}
+        clauses = []
+        if matched_order_ids:
+            clauses.append(Order.id.in_(matched_order_ids))
+        if matched_session_ids:
+            clauses.append(Order.session_id.in_(matched_session_ids))
+        ord_stmt = ord_stmt.where(or_(*clauses)) if clauses else ord_stmt.where(Order.id == "")
     confirmed_orders = db.scalars(ord_stmt).all()
 
     exp_stmt = select(Expense).where(Expense.tenant_id == tid)
@@ -196,19 +325,6 @@ def reports_summary(
         ft_stmt = ft_stmt.where(FinanceTransaction.shift_id == shift_id)
     expenses = db.scalars(exp_stmt).all()
     ft_rows = db.scalars(ft_stmt).all()
-
-    inv_stmt = (
-        select(Invoice)
-        .options(selectinload(Invoice.payments))
-        .where(Invoice.tenant_id == tid, Invoice.status == "COMPLETED")
-    )
-    if start_dt:
-        inv_stmt = inv_stmt.where(Invoice.created_at >= start_dt)
-    if end_dt:
-        inv_stmt = inv_stmt.where(Invoice.created_at <= end_dt)
-    if shift_id:
-        inv_stmt = inv_stmt.where(Invoice.shift_id == shift_id)
-    invoices = db.scalars(inv_stmt).all()
 
     gaming_revenue = sum((Decimal(s.gaming_total) for s in closed_sessions), Decimal("0.00"))
     discounts_total = sum((Decimal(s.discount_amount) for s in closed_sessions), Decimal("0.00"))
@@ -311,20 +427,40 @@ def device_utilization(
 @router.get("/reports/audit", response_model=list[AuditLogOut])
 def list_audit_logs(
     action: str | None = Query(default=None),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    search: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     user: User = Depends(require_permission("reports")),
     db: Session = Depends(get_db),
 ) -> list[AuditLogOut]:
     tid = effective_tenant_id(user)
+    start_dt, end_dt = _date_bounds(from_date, to_date)
     stmt = (
         select(AuditLog)
         .options(selectinload(AuditLog.actor))
         .where(AuditLog.tenant_id == tid)
         .order_by(AuditLog.created_at.desc())
+        .offset(offset)
         .limit(limit)
     )
     if action:
         stmt = stmt.where(AuditLog.action == action)
+    if start_dt:
+        stmt = stmt.where(AuditLog.created_at >= start_dt)
+    if end_dt:
+        stmt = stmt.where(AuditLog.created_at <= end_dt)
+    if search:
+        pat = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                AuditLog.action.ilike(pat),
+                AuditLog.entity_type.ilike(pat),
+                AuditLog.reason.ilike(pat),
+                AuditLog.payload_json.ilike(pat),
+            )
+        )
     rows = db.scalars(stmt).all()
     return [
         AuditLogOut(
@@ -340,6 +476,182 @@ def list_audit_logs(
         )
         for r in rows
     ]
+
+
+def _compute_product_profitability(
+    db: Session,
+    tid: str,
+    from_date: date | None,
+    to_date: date | None,
+) -> list[ProductProfitabilityOut]:
+    start_dt, end_dt = _date_bounds(from_date, to_date)
+    stmt = (
+        select(OrderItem, Order)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.tenant_id == tid, Order.status == "confirmed")
+    )
+    if start_dt:
+        stmt = stmt.where(Order.created_at >= start_dt)
+    if end_dt:
+        stmt = stmt.where(Order.created_at <= end_dt)
+    rows = db.execute(stmt).all()
+
+    menu_map = {m.id: m for m in db.scalars(select(MenuItem).where(MenuItem.tenant_id == tid)).all()}
+    agg: dict[str, dict] = {}
+    for oi, _order in rows:
+        bucket = agg.setdefault(
+            oi.menu_item_id,
+            {
+                "name": oi.item_name_snapshot,
+                "qty": 0,
+                "rev": Decimal("0.00"),
+                "cogs": Decimal("0.00"),
+            },
+        )
+        bucket["qty"] += oi.qty
+        bucket["rev"] += Decimal(oi.line_total)
+        bucket["cogs"] += Decimal(oi.unit_cogs) * Decimal(oi.qty)
+
+    result: list[ProductProfitabilityOut] = []
+    for mid, data in agg.items():
+        menu = menu_map.get(mid)
+        rev = quantize_money(data["rev"])
+        cogs = quantize_money(data["cogs"])
+        profit = quantize_money(rev - cogs)
+        margin_pct = quantize_money((profit / rev) * Decimal("100")) if rev > 0 else Decimal("0.00")
+        result.append(
+            ProductProfitabilityOut(
+                menu_item_id=mid,
+                name_ar=menu.name_ar if menu else data["name"],
+                name_en=menu.name_en if menu else data["name"],
+                qty_sold=data["qty"],
+                revenue=rev,
+                cogs=cogs,
+                net_profit=profit,
+                margin_pct=margin_pct,
+            )
+        )
+    result.sort(key=lambda x: x.revenue, reverse=True)
+    return result
+
+
+@router.get("/reports/product-profitability", response_model=list[ProductProfitabilityOut])
+def product_profitability(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+) -> list[ProductProfitabilityOut]:
+    tid = effective_tenant_id(user)
+    return _compute_product_profitability(db, tid, from_date, to_date)
+
+
+@router.get("/reports/product-profitability.csv")
+def product_profitability_csv(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    tid = effective_tenant_id(user)
+    rows = _compute_product_profitability(db, tid, from_date, to_date)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(["Menu Item AR", "Menu Item EN", "Qty Sold", "Revenue", "COGS", "Net Profit", "Margin %"])
+    for r in rows:
+        writer.writerow([r.name_ar, r.name_en, r.qty_sold, str(r.revenue), str(r.cogs), str(r.net_profit), str(r.margin_pct)])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=product-profitability.csv"},
+    )
+
+
+def _compute_purchase_needs(
+    db: Session,
+    tid: str,
+    from_date: date | None,
+    to_date: date | None,
+) -> list[PurchaseNeedOut]:
+    start_dt, end_dt = _date_bounds(from_date, to_date)
+    stmt = select(StockMovement).where(
+        StockMovement.tenant_id == tid,
+        StockMovement.movement_type == "sale_deduction",
+        StockMovement.inventory_item_id.is_not(None),
+    )
+    if start_dt:
+        stmt = stmt.where(StockMovement.created_at >= start_dt)
+    if end_dt:
+        stmt = stmt.where(StockMovement.created_at <= end_dt)
+    movements = db.scalars(stmt).all()
+
+    consumed_by_inv: dict[str, Decimal] = {}
+    for mv in movements:
+        if not mv.inventory_item_id:
+            continue
+        consumed_by_inv[mv.inventory_item_id] = consumed_by_inv.get(mv.inventory_item_id, Decimal("0.00")) + abs(Decimal(mv.qty_delta))
+
+    inv_map = {i.id: i for i in db.scalars(select(InventoryItem).where(InventoryItem.tenant_id == tid, InventoryItem.is_active.is_(True))).all()}
+    result: list[PurchaseNeedOut] = []
+    for inv_id, consumed in consumed_by_inv.items():
+        inv = inv_map.get(inv_id)
+        if not inv:
+            continue
+        target_level = consumed + Decimal(inv.min_threshold)
+        reorder = max(Decimal("0.00"), target_level - Decimal(inv.current_qty))
+        est_cost = quantize_money(reorder * Decimal(inv.unit_cost))
+        result.append(
+            PurchaseNeedOut(
+                inventory_item_id=inv.id,
+                name_ar=inv.name_ar,
+                name_en=inv.name_en,
+                unit=inv.unit,
+                consumed_qty=quantize_money(consumed),
+                current_qty=quantize_money(inv.current_qty),
+                min_threshold=quantize_money(inv.min_threshold),
+                suggested_reorder_qty=quantize_money(reorder),
+                unit_cost=quantize_money(inv.unit_cost),
+                estimated_cost=est_cost,
+            )
+        )
+    result.sort(key=lambda x: x.consumed_qty, reverse=True)
+    return result
+
+
+@router.get("/reports/purchase-needs", response_model=list[PurchaseNeedOut])
+def purchase_needs(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+) -> list[PurchaseNeedOut]:
+    tid = effective_tenant_id(user)
+    return _compute_purchase_needs(db, tid, from_date, to_date)
+
+
+@router.get("/reports/purchase-needs.csv")
+def purchase_needs_csv(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    user: User = Depends(require_permission("reports")),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    tid = effective_tenant_id(user)
+    rows = _compute_purchase_needs(db, tid, from_date, to_date)
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(["Material AR", "Material EN", "Unit", "Consumed Qty", "Current Qty", "Min Threshold", "Suggested Reorder Qty", "Estimated Cost"])
+    for r in rows:
+        writer.writerow([r.name_ar, r.name_en, r.unit, str(r.consumed_qty), str(r.current_qty), str(r.min_threshold), str(r.suggested_reorder_qty), str(r.estimated_cost)])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=purchase-needs.csv"},
+    )
 
 
 @router.get("/reports/export.csv")

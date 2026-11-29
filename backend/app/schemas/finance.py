@@ -25,6 +25,9 @@ class ShiftCashBreakdown(BaseModel):
     non_cash_total: Decimal = Decimal("0.00")
     credit_sales: Decimal
     credit_consumed: Decimal = Decimal("0.00")
+    credit_topups: Decimal = Decimal("0.00")
+    debt_created: Decimal = Decimal("0.00")
+    debt_settled: Decimal = Decimal("0.00")
     gaming_total: Decimal = Decimal("0.00")
     cafeteria_total: Decimal = Decimal("0.00")
     other_income: Decimal = Decimal("0.00")

@@ -59,12 +59,24 @@ def compute_shift_cash_summary(db: Session, shift: Shift) -> dict:
         select(FinanceTransaction).where(FinanceTransaction.shift_id == shift.id)
     ).all()
 
-    repayments = db.scalars(
+    all_cust_txs = db.scalars(
         select(CustomerTransaction).where(
             CustomerTransaction.shift_id == shift.id,
-            CustomerTransaction.tx_type.in_(["repayment", "topup"]),
         )
     ).all()
+    repayments = [tx for tx in all_cust_txs if tx.tx_type in ("repayment", "topup")]
+    credit_topups = sum(
+        (Decimal(tx.amount) for tx in all_cust_txs if tx.tx_type == "topup"),
+        Decimal("0.00"),
+    )
+    debt_created = sum(
+        (Decimal(tx.amount) for tx in all_cust_txs if tx.tx_type == "charge"),
+        Decimal("0.00"),
+    )
+    debt_settled = sum(
+        (Decimal(tx.amount) for tx in all_cust_txs if tx.tx_type == "repayment"),
+        Decimal("0.00"),
+    )
 
     cash_sales = Decimal("0.00")
     wallet_sales = Decimal("0.00")
@@ -124,6 +136,9 @@ def compute_shift_cash_summary(db: Session, shift: Shift) -> dict:
         "non_cash_total": quantize_money(non_cash_total),
         "credit_sales": quantize_money(credit_sales),
         "credit_consumed": quantize_money(credit_sales),
+        "credit_topups": quantize_money(credit_topups),
+        "debt_created": quantize_money(debt_created),
+        "debt_settled": quantize_money(debt_settled),
         "gaming_total": quantize_money(gaming_total),
         "cafeteria_total": quantize_money(cafeteria_total),
         "other_income": quantize_money(other_income),
