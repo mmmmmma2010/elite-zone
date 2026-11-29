@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Gamepad2, Monitor, Pause, Play, QrCode, Sparkles, Timer } from "lucide-react";
+import { Clock, Gamepad2, Monitor, Pause, Play, QrCode, Sparkles, Timer, UserPlus } from "lucide-react";
 import { getT } from "../i18n/translations";
 import type { DeviceFloor, Lang } from "../types";
 import { elapsedSecondsSince, formatDuration, formatMoney } from "../utils/format";
@@ -8,12 +8,27 @@ interface DeviceCardProps {
   device: DeviceFloor;
   currency: string;
   lang: Lang;
+  compact?: boolean;
   onStart: (device: DeviceFloor) => void;
+  onQuickStartOpen?: (device: DeviceFloor) => void;
+  onStartTimed?: (device: DeviceFloor) => void;
+  onStartWithCustomer?: (device: DeviceFloor) => void;
   onManage: (device: DeviceFloor) => void;
   onShowQr: (device: DeviceFloor) => void;
 }
 
-export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr }: DeviceCardProps) {
+export function DeviceCard({
+  device,
+  currency,
+  lang,
+  compact = false,
+  onStart,
+  onQuickStartOpen,
+  onStartTimed,
+  onStartWithCustomer,
+  onManage,
+  onShowQr,
+}: DeviceCardProps) {
   const t = getT(lang);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const session = device.active_session;
@@ -51,7 +66,7 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
             : "border-emerald-500/40 hover:border-emerald-400";
 
   return (
-    <div className={`rounded-2xl bg-[#131a2a] border ${cardBorder} p-4 flex flex-col justify-between transition shadow-lg`}>
+    <div className={`rounded-2xl bg-[#131a2a] border ${cardBorder} ${compact ? "p-3" : "p-4"} flex flex-col justify-between transition shadow-lg`}>
       <div>
         <div className="flex items-start justify-between gap-2 mb-3">
           <div>
@@ -168,13 +183,36 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
           {t("manageSession")}
         </button>
       ) : (
-        <button
-          onClick={() => onStart(device)}
-          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-1.5 transition"
-        >
-          <Play className="w-4 h-4 fill-current" />
-          {t("startSession")}
-        </button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => (onQuickStartOpen ? onQuickStartOpen(device) : onStart(device))}
+              className="py-2 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1 transition"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              {t("startOpen")}
+            </button>
+            <button
+              type="button"
+              onClick={() => (onStartTimed ? onStartTimed(device) : onStart(device))}
+              className="py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1 transition"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              {t("setTime")}
+            </button>
+          </div>
+          {onStartWithCustomer && (
+            <button
+              type="button"
+              onClick={() => onStartWithCustomer(device)}
+              className="w-full py-1.5 px-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-cyan-400" />
+              {t("startWithCustomer")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

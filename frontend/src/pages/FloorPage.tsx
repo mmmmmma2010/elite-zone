@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Check, LayoutGrid, QrCode, X } from "lucide-react";
-import { apiFetch } from "../api/client";
+import { Check, Clock, LayoutGrid, QrCode, Search, UserPlus, X } from "lucide-react";
+import { ApiError, apiFetch } from "../api/client";
 import { DeviceCard } from "../components/DeviceCard";
 import { DeviceQrModal } from "../components/DeviceQrModal";
 import { ReceiptPrintModal } from "../components/ReceiptPrintModal";
@@ -15,6 +15,7 @@ import type {
   Order,
   RewardRule,
   SessionDetail,
+  ShiftBrief,
   TenantInfo,
   User,
 } from "../types";
@@ -26,6 +27,7 @@ interface FloorPageProps {
   customers: Customer[];
   rewards: RewardRule[];
   pendingOrders: Order[];
+  activeShift?: ShiftBrief | null;
   tenant: TenantInfo;
   user: User;
   lang: Lang;
@@ -38,6 +40,7 @@ export function FloorPage({
   customers,
   rewards,
   pendingOrders,
+  activeShift,
   tenant,
   user,
   lang,
@@ -47,7 +50,16 @@ export function FloorPage({
   const [filterType, setFilterType] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "available" | "occupied">("ALL");
   const [compact, setCompact] = useState(false);
+  const [floorError, setFloorError] = useState<string | null>(null);
+
   const [startTarget, setStartTarget] = useState<DeviceFloor | null>(null);
+  const [timedTarget, setTimedTarget] = useState<DeviceFloor | null>(null);
+  const [timedMode, setTimedMode] = useState<"single" | "multi">("single");
+  const [timedMinutes, setTimedMinutes] = useState<string>("60");
+
+  const [custTarget, setCustTarget] = useState<DeviceFloor | null>(null);
+  const [custSearch, setCustSearch] = useState("");
+
   const [manageTargetId, setManageTargetId] = useState<string | null>(null);
   const [qrTargetId, setQrTargetId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SessionDetail | null>(null);
@@ -59,6 +71,11 @@ export function FloorPage({
   const availableCount = devices.filter((d) => d.status === "available").length;
 
   const deviceTypesPresent = Array.from(new Set(devices.map((d) => d.device_type)));
+  const typeCounts = deviceTypesPresent.reduce<Record<string, number>>((acc, tp) => {
+    acc[tp] = devices.filter((d) => d.device_type === tp).length;
+    return acc;
+  }, {});
+
   const filtered = devices.filter((d) => {
     if (filterType !== "ALL" && d.device_type !== filterType) return false;
     if (statusFilter !== "ALL" && d.status !== statusFilter) return false;
@@ -78,12 +95,110 @@ export function FloorPage({
     onRefresh();
   };
 
+  const handleQuickStartOpen = async (device: DeviceFloor) => {
+    setFloorError(null);
+    try {
+      await apiFetch("/api/v1/sessions/start", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: device.id,
+          billing_mode: "open",
+          mode: "single",
+        }),
+      });
+      onRefresh();
+    } catch (err) {
+      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start session");
+    }
+  };
+
+  const handleConfirmTimedStart = async () => {
+    if (!timedTarget) return;
+    const mins = Number(timedMinutes);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 720) return;
+    setFloorError(null);
+    try {
+      await apiFetch("/api/v1/sessions/start", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: timedTarget.id,
+          billing_mode: "timed",
+          mode: timedMode,
+          planned_minutes: mins,
+        }),
+      });
+      setTimedTarget(null);
+      onRefresh();
+    } catch (err) {
+      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start timed session");
+    }
+  };
+
+  const handleStartWithCustomerChoice = async (customerId: string | null) => {
+    if (!custTarget) return;
+    setFloorError(null);
+    try {
+      await apiFetch("/api/v1/sessions/start", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: custTarget.id,
+          billing_mode: "open",
+          mode: "single",
+          customer_id: customerId,
+        }),
+      });
+      setCustTarget(null);
+      setCustSearch("");
+      onRefresh();
+    } catch (err) {
+      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start session");
+    }
+  };
+
+  const matchedCustomers = customers.filter(
+    (c) =>
+      !c.archived_at &&
+      (c.name.toLowerCase().includes(custSearch.trim().toLowerCase()) ||
+        (c.phone || "").includes(custSearch.trim())),
+  );
+
   return (
     <div className="space-y-5">
+      {/* Live Shift Status & Command Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-bold tracking-wider uppercase text-emerald-400">
+            {t("onlineLabel")} • {tenant.name}
+          </div>
+          <h2 className="text-xl font-extrabold text-white">{t("navFloor")}</h2>
+        </div>
+        {activeShift && (
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs flex items-center gap-2 text-emerald-300 font-bold">
+            <Clock className="w-4 h-4" />
+            <span>{t("shiftActiveBadge")}</span>
+            <span className="text-slate-400 font-normal">
+              {new Date(activeShift.opened_at).toLocaleTimeString(lang === "ar" ? "ar-EG" : "en-US", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {floorError && (
+        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+          <span>{floorError}</span>
+          <button onClick={() => setFloorError(null)} className="text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
-          <div className="text-xs text-slate-400">{t("navFloor")}</div>
+          <div className="text-xs text-slate-400">{t("totalStations")}</div>
           <div className="text-2xl font-extrabold text-white mt-1">{devices.length}</div>
         </div>
         <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/30">
@@ -91,7 +206,7 @@ export function FloorPage({
           <div className="text-2xl font-extrabold text-emerald-400 mt-1">{availableCount}</div>
         </div>
         <div className="p-4 rounded-2xl bg-[#131a2a] border border-amber-500/30">
-          <div className="text-xs text-amber-300">{t("occupied")}</div>
+          <div className="text-xs text-amber-300">{t("inSessionCount")}</div>
           <div className="text-2xl font-extrabold text-amber-400 mt-1">{occupiedCount}</div>
         </div>
         <div className="p-4 rounded-2xl bg-[#131a2a] border border-cyan-500/30">
@@ -144,10 +259,16 @@ export function FloorPage({
         </div>
       )}
 
-      {/* Filter Bar */}
+      {/* Filter Bar with Live Counts */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {(["ALL", "available", "occupied"] as const).map((st) => (
+          {(
+            [
+              ["ALL", `${t("all")} (${devices.length})`],
+              ["available", `${t("available")} (${availableCount})`],
+              ["occupied", `${t("inSessionCount")} (${occupiedCount})`],
+            ] as const
+          ).map(([st, label]) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -157,7 +278,7 @@ export function FloorPage({
                   : "bg-[#131a2a] text-slate-300 border-slate-800"
               }`}
             >
-              {st === "ALL" ? t("all") : t(st)}
+              {label}
             </button>
           ))}
           <span className="mx-1 border-e border-slate-800" />
@@ -171,7 +292,7 @@ export function FloorPage({
                   : "bg-[#131a2a] text-slate-300 border-slate-800 hover:border-slate-600"
               }`}
             >
-              {type === "ALL" ? t("all") : type}
+              {type === "ALL" ? `${t("all")} (${devices.length})` : `${type} (${typeCounts[type] ?? 0})`}
             </button>
           ))}
         </div>
@@ -195,12 +316,145 @@ export function FloorPage({
             device={device}
             currency={tenant.currency}
             lang={lang}
+            compact={compact}
             onStart={setStartTarget}
+            onQuickStartOpen={handleQuickStartOpen}
+            onStartTimed={(d) => {
+              setTimedTarget(d);
+              setTimedMode("single");
+              setTimedMinutes("60");
+            }}
+            onStartWithCustomer={(d) => {
+              setCustTarget(d);
+              setCustSearch("");
+            }}
             onManage={(d) => setManageTargetId(d.id)}
             onShowQr={(d) => setQrTargetId(d.id)}
           />
         ))}
       </div>
+
+      {/* Set Session Duration Modal (SET TIME) */}
+      {timedTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-start">
+              <div>
+                <h3 className="font-extrabold text-white">{t("setTime")} — {timedTarget.name}</h3>
+                <p className="text-xs text-slate-400">{timedTarget.device_type}</p>
+              </div>
+              <button onClick={() => setTimedTarget(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(["single", "multi"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setTimedMode(m)}
+                  className={`py-2 rounded-xl text-xs font-bold border ${
+                    timedMode === m ? "bg-cyan-500 text-slate-950 border-cyan-400" : "bg-[#0b0f19] border-slate-700 text-slate-300"
+                  }`}
+                >
+                  {t(m)}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">{t("minutes")} (1 - 720)</label>
+              <input
+                type="number"
+                min={1}
+                max={720}
+                value={timedMinutes}
+                onChange={(e) => setTimedMinutes(e.target.value)}
+                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {[15, 30, 60, 90, 120].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setTimedMinutes(String(m))}
+                  className={`py-1.5 rounded-lg text-xs font-bold border ${
+                    Number(timedMinutes) === m
+                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-300"
+                      : "bg-[#0b0f19] border-slate-800 text-slate-300"
+                  }`}
+                >
+                  {m}m
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setTimedTarget(null)} className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold">
+                {t("cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={!timedMinutes || Number(timedMinutes) < 1}
+                onClick={handleConfirmTimedStart}
+                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold"
+              >
+                {t("confirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Start With Customer Modal */}
+      {custTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-extrabold text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-cyan-400" />
+                {t("startWithCustomer")} — {custTarget.name}
+              </h3>
+              <button onClick={() => setCustTarget(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3" />
+              <input
+                autoFocus
+                value={custSearch}
+                onChange={(e) => setCustSearch(e.target.value)}
+                placeholder={t("selectCustomer")}
+                className="w-full ps-8 pe-3 py-2 bg-[#0b0f19] border border-slate-700 rounded-xl text-xs"
+              />
+            </div>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto text-xs">
+              <button
+                type="button"
+                onClick={() => handleStartWithCustomerChoice(null)}
+                className="w-full text-start px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold"
+              >
+                Guest / Walk-in
+              </button>
+              {matchedCustomers.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleStartWithCustomerChoice(c.id)}
+                  className="w-full flex justify-between px-3 py-2 rounded-xl bg-[#0b0f19] hover:bg-slate-800 border border-slate-800 text-slate-200"
+                >
+                  <span className="font-bold">{c.name}</span>
+                  <span className="text-slate-400">{c.phone || "—"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {startTarget && (
         <StartSessionModal

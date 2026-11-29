@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Coffee, Minus, Plus, ShoppingCart, Trash2, XCircle } from "lucide-react";
+import { Coffee, Minus, Plus, Search, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { ApiError, apiFetch, generateIdempotencyKey } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Lang, MenuCategory, MenuItem, Order, UserRole } from "../types";
@@ -17,8 +17,10 @@ interface PosPageProps {
 export function PosPage({ categories, menuItems, userRole, currency, lang, onOrderCompleted }: PosPageProps) {
   const t = getT(lang);
   const [selectedCat, setSelectedCat] = useState<string>("ALL");
+  const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT_OF_STOCK">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "wallet" | "card">("cash");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "wallet" | "card" | "instapay">("cash");
   const [orders, setOrders] = useState<Order[]>([]);
   const [voidTarget, setVoidTarget] = useState<Order | null>(null);
   const [voidReason, setVoidReason] = useState("");
@@ -105,9 +107,19 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
     }
   };
 
-  const visibleItems = menuItems.filter(
-    (m) => m.is_active && (selectedCat === "ALL" || m.category_id === selectedCat)
-  );
+  const visibleItems = menuItems.filter((m) => {
+    if (!m.is_active) return false;
+    if (selectedCat !== "ALL" && m.category_id !== selectedCat) return false;
+    if (stockFilter !== "ALL") {
+      const effectiveStatus = m.made_to_order ? "IN_STOCK" : m.stock_status;
+      if (effectiveStatus !== stockFilter) return false;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    if (q && !m.name_ar.toLowerCase().includes(q) && !m.name_en.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -118,7 +130,42 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
               <Coffee className="w-5 h-5 text-amber-400" />
               {t("takeawayPos")}
+              <span className="px-2 py-0.5 rounded-lg bg-slate-800 text-xs text-slate-300 font-bold">
+                {visibleItems.length}
+              </span>
             </h2>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={lang === "ar" ? "ابحث عن صنف..." : "Quick find items..."}
+                className="ps-8 pe-3 py-1.5 bg-[#131a2a] border border-slate-700 rounded-xl text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["ALL", t("all")],
+                  ["IN_STOCK", lang === "ar" ? "متوفر" : "In stock"],
+                  ["LOW", t("lowStockAlert")],
+                  ["OUT_OF_STOCK", lang === "ar" ? "نفذت الكمية" : "Out of stock"],
+                ] as const
+              ).map(([st, label]) => (
+                <button
+                  key={st}
+                  onClick={() => setStockFilter(st)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border ${
+                    stockFilter === st ? "bg-emerald-500 text-slate-950 border-emerald-400" : "bg-[#131a2a] border-slate-800 text-slate-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap gap-1.5">
               <button
                 onClick={() => setSelectedCat("ALL")}
@@ -143,18 +190,37 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {visibleItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => addToCart(item.id)}
-                className="p-4 rounded-2xl bg-[#131a2a] hover:bg-[#1a2338] border border-slate-800 hover:border-cyan-500/50 text-start transition flex flex-col justify-between"
-              >
-                <div className="font-bold text-white text-sm">{lang === "ar" ? item.name_ar : item.name_en}</div>
-                <div className="text-cyan-300 font-extrabold text-base mt-2">
-                  {formatMoney(item.price, currency, lang)}
-                </div>
-              </button>
-            ))}
+            {visibleItems.map((item) => {
+              const outOfStock = !item.made_to_order && item.stock_status === "OUT_OF_STOCK";
+              return (
+                <button
+                  key={item.id}
+                  disabled={outOfStock}
+                  onClick={() => addToCart(item.id)}
+                  className="p-4 rounded-2xl bg-[#131a2a] hover:bg-[#1a2338] disabled:opacity-50 border border-slate-800 hover:border-cyan-500/50 text-start transition flex flex-col justify-between"
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <div className="font-bold text-white text-sm">{lang === "ar" ? item.name_ar : item.name_en}</div>
+                    {!item.made_to_order && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          item.stock_status === "OUT_OF_STOCK"
+                            ? "bg-rose-500/20 text-rose-300"
+                            : item.stock_status === "LOW"
+                              ? "bg-amber-500/20 text-amber-300"
+                              : "bg-emerald-500/15 text-emerald-300"
+                        }`}
+                      >
+                        {item.stock_qty}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-cyan-300 font-extrabold text-base mt-2">
+                    {formatMoney(item.price, currency, lang)}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -205,8 +271,8 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
           </div>
 
           <div className="space-y-3 pt-3 border-t border-slate-800">
-            <div className="grid grid-cols-3 gap-1.5">
-              {(["cash", "wallet", "card"] as const).map((pm) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(["cash", "wallet", "card", "instapay"] as const).map((pm) => (
                 <button
                   key={pm}
                   onClick={() => setPaymentMethod(pm)}

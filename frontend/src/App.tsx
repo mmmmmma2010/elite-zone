@@ -352,6 +352,7 @@ export default function App() {
           customers={customers}
           rewards={rewards}
           pendingOrders={pendingOrders}
+          activeShift={activeShift}
           tenant={tenant}
           user={user}
           lang={lang}

@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Printer, Receipt, Wallet } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Printer, Receipt, RefreshCw, Wallet } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Expense, Lang, Shift } from "../types";
@@ -22,7 +22,7 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const loadAll = async () => {
+  const loadAll = useCallback(async () => {
     try {
       const [cur, hist, exps] = await Promise.all([
         apiFetch<Shift | null>("/api/v1/shifts/current"),
@@ -35,11 +35,13 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadAll();
-  }, []);
+    const id = window.setInterval(loadAll, 30000);
+    return () => window.clearInterval(id);
+  }, [loadAll]);
 
   const handleOpenXReport = async () => {
     if (!currentShift) return;
@@ -80,7 +82,16 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
               <Wallet className="w-5 h-5 text-cyan-400" />
               {currentShift ? t("shiftActiveBadge") : t("shiftClosedBadge")}
             </h3>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => loadAll()}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5"
+                title={t("refresh")}
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                {t("refresh")}
+              </button>
               {currentShift && (
                 <button
                   type="button"
@@ -135,7 +146,19 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-400">{t("credit")}:</span>
-                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.credit_sales, currency, lang)}</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.credit_consumed, currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("creditTopUp")}:</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.credit_topups ?? "0.00", currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("debtCreated")}:</span>
+                      <span className="text-slate-200">{formatMoney(currentShift.cash_breakdown.debt_created ?? "0.00", currency, lang)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">{t("debtSettled")}:</span>
+                      <span className="text-emerald-300">{formatMoney(currentShift.cash_breakdown.debt_settled ?? "0.00", currency, lang)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-400">{t("incomeLabel")}:</span>
@@ -149,6 +172,12 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
                   <div className="flex justify-between pt-2 border-t border-slate-800 font-extrabold text-cyan-300">
                     <span>{t("expectedCash")}:</span>
                     <span>{formatMoney(currentShift.cash_breakdown.expected_cash, currency, lang)}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex justify-between pt-1">
+                    <span>
+                      {t("openingFloat")} {formatMoney(currentShift.cash_breakdown.opening_float, currency, lang)} + {t("cash")} {formatMoney(currentShift.cash_breakdown.cash_sales, currency, lang)}
+                    </span>
+                    <span>Auto-refreshes every 30s</span>
                   </div>
                 </>
               ) : (
