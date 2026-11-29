@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models.core import Tenant, User
 from app.models.finance import Customer, CustomerTransaction, Invoice, InvoicePayment
-from app.models.gaming import Device
 from app.models.gaming import Session as GamingSession
 from app.models.pos import (
     InventoryItem,
@@ -42,7 +41,12 @@ from app.schemas.pos import (
     StockShortagesOut,
     VoidOrderRequest,
 )
-from app.security import effective_tenant_id, get_current_user, require_permission, user_has_permission
+from app.security import (
+    effective_tenant_id,
+    get_current_user,
+    require_permission,
+    user_has_permission,
+)
 from app.services.audit import api_error, write_audit_log
 from app.services.billing import compute_settlement_totals, generate_invoice_number, quantize_money
 from app.services.inventory import (

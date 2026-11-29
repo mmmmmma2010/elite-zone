@@ -24,7 +24,13 @@ from app.models.platform import (
 from app.permissions import default_permissions_for_role
 from app.routers.auth import _set_auth_cookie, serialize_tenant_info, serialize_user
 from app.schemas.auth import AuthResponse
-from app.security import create_access_token, effective_tenant_id, get_current_user, hash_password, require_roles
+from app.security import (
+    create_access_token,
+    effective_tenant_id,
+    get_current_user,
+    hash_password,
+    require_roles,
+)
 from app.services.audit import api_error, write_audit_log
 from app.services.billing import ensure_utc
 

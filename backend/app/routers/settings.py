@@ -18,9 +18,23 @@ from app.models.finance import (
     InvoicePayment,
     Shift,
 )
-from app.models.gaming import Device, DevicePriceHistory, Promotion, RewardRule, Session as GamingSession, SessionSegment
-from app.models.pos import InventoryItem, MenuCategory, MenuItem, Order, OrderItem, RecipeIngredient, StockMovement
-from app.schemas.settings import BackupImportPreviewOut, DestructiveConfirmRequest, TenantSettingsOut, TenantSettingsUpdate
+from app.models.gaming import Device, DevicePriceHistory, Promotion, RewardRule, SessionSegment
+from app.models.gaming import Session as GamingSession
+from app.models.pos import (
+    InventoryItem,
+    MenuCategory,
+    MenuItem,
+    Order,
+    OrderItem,
+    RecipeIngredient,
+    StockMovement,
+)
+from app.schemas.settings import (
+    BackupImportPreviewOut,
+    DestructiveConfirmRequest,
+    TenantSettingsOut,
+    TenantSettingsUpdate,
+)
 from app.security import effective_tenant_id, get_current_user, require_permission
 from app.services.audit import api_error, write_audit_log
 

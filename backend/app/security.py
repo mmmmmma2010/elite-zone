@@ -93,9 +93,11 @@ def get_current_user_with_claims(
     access_token: str | None = Cookie(default=None),
     authorization: str | None = Header(default=None),
 ) -> tuple[User, dict]:
-    token = access_token
-    if not token and authorization and authorization.lower().startswith("bearer "):
+    token: str | None = None
+    if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
+    elif access_token:
+        token = access_token
     if not token:
         raise api_error(
             401,

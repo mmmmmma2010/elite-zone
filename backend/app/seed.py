@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models.core import Tenant, TenantSettings, User
 from app.models.finance import Customer
-from app.models.gaming import Device, DeviceType, Promotion, RewardRule
+from app.models.gaming import Device, DevicePriceHistory, DeviceType, Promotion, RewardRule
 from app.models.platform import Plan, PlatformPaymentMethod, Subscription
 from app.models.pos import InventoryItem, MenuCategory, MenuItem, RecipeIngredient
 from app.permissions import default_permissions_for_role
@@ -198,6 +198,7 @@ def seed_demo_data(db: Session) -> Tenant:
         ),
     ]
     db.add_all(users)
+    db.flush()
 
     def _dt_id(key: str) -> str | None:
         item = dt_map.get(key.upper())
@@ -214,6 +215,17 @@ def seed_demo_data(db: Session) -> Tenant:
         Device(tenant_id=tenant.id, device_type_id=_dt_id("Billiards"), name="Billiards - 01", device_type="BILLIARDS", rate_single=Decimal("50.00"), rate_multi=Decimal("50.00"), rate_match=Decimal("20.00"), supports_matches=False, sort_order=8),
     ]
     db.add_all(devices)
+    db.flush()
+    owner_user = next((u for u in users if u.role == "owner"), users[0])
+    for dev in devices:
+        db.add(
+            DevicePriceHistory(
+                device_id=dev.id,
+                single_rate=dev.rate_single,
+                multi_rate=dev.rate_multi,
+                changed_by_id=owner_user.id,
+            )
+        )
 
     # Categories
     cat_hot = MenuCategory(tenant_id=tenant.id, name_ar="مشروبات ساخنة", name_en="Hot Drinks", sort_order=1)

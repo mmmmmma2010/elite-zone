@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models.core import User
-from app.models.finance import Customer, CustomerTransaction, Expense, FinanceTransaction, Invoice, Shift
+from app.models.finance import (
+    Customer,
+    CustomerTransaction,
+    Expense,
+    FinanceTransaction,
+    Invoice,
+    Shift,
+)
 from app.schemas.finance import (
     CustomerCreate,
     CustomerOut,

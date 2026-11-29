@@ -23,8 +23,10 @@ from app.routers import (
     public_qr,
     reports,
     sessions,
-    settings as settings_router,
     shifts,
+)
+from app.routers import (
+    settings as settings_router,
 )
 from app.seed import seed_demo_data
 
