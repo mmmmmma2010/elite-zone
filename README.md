@@ -6,13 +6,13 @@ A complete **Arabic-first (RTL) + English (LTR)** PlayStation Lounge, Gaming Are
 
 ## Core Modules (v2.0)
 
-- **Multi-Tenant Floor & 17+ Device Types**: Live segmented timer (`Open`, `Timed + Extend`, `Per-Match`), `Single ↔ Multi` billing timeline, session pause/transfer, device rate history, time-window `Promotions`, and `RewardRule` redemptions.
+- **Multi-Tenant Floor, Quick-Start & Light/Dark Theme**: Live segmented timer (`Open`, `Timed + Extend`, `Per-Match`), 1-click **`START OPEN`** / **`SET TIME`** / **`Start with customer`** station actions, `Single ↔ Multi` billing timeline, session pause/transfer, device rate history, time-window `Promotions`, `RewardRule` redemptions, and persisted Light/Dark theme switcher.
 - **Self-Service Device QR Ordering (Pending Approval)**: Each station exposes `/order/<token>` and `/menu/<token>`. Guests view their live running receipt and send orders that land as `pending` for staff **Confirm / Reject** with real-time WebSocket + sound alerts.
-- **Cafeteria POS & Dual Inventory**: Walk-in takeaway POS + session café orders, supporting both **Made-to-Order** recipe BOM (auto-COGS) and **Packaged** stock (`IN_STOCK` / `LOW` / `OUT_OF_STOCK`), plus dedicated **Shortages** & **Stock Movements** logs.
-- **Invoices (`SES-` / `CAF-`), Service Charge & Split Tender**: Optional service charge (`%` or fixed), optional round-to-5 EGP, split payments across `cash`, `card`, `wallet`, `instapay`, and `credit`, plus an Invoices Explorer with cancellation auditing.
-- **Shifts, X-Report, Treasury & Customer Tabs**: Blind shift closing variance, printable mid-shift **X-Report**, standalone Treasury ledger (`INCOME`/`EXPENSE`), and customer credit/debt tabs with archive/restore.
-- **Reports & Exports**: Revenue/profit KPIs, station utilization, immutable Audit Log, CSV export, and formatted **Excel (`.xlsx`)** export.
-- **10 Granular Staff Permissions & Settings Hub**: Role presets (`owner`, `manager`, `staff`, `cashier`, `custom`) across 10 permission keys, password change (`token_version` invalidation), 58mm/80mm/A4 receipt settings, JSON backup/import, cleanup/wipe/reset.
+- **Cafeteria POS & Dual Inventory**: Walk-in takeaway POS with quick item search, stock filters (`In stock` / `Low stock` / `Out of stock`), and `InstaPay`, supporting both **Made-to-Order** recipe BOM (auto-COGS) and **Packaged** stock, plus dedicated **Shortages** & **Stock Movements** logs.
+- **Invoices (`SES-` / `CAF-`), Service Charge & Split Tender**: Optional service charge (`%` or fixed), optional round-to-5 EGP, split payments across `cash`, `card`, `wallet`, `instapay`, and `credit`, plus an Invoices Explorer with itemized **View Invoice** & cancellation auditing.
+- **Shifts, X-Report, Treasury & Customer Tabs**: Blind shift closing variance (`credit_topups`, `debt_created`, `debt_settled`, 30s auto-refresh), printable mid-shift **X-Report**, standalone Treasury ledger (`INCOME`/`EXPENSE` + date filters), and searchable customer credit/debt tabs with archive/restore.
+- **Reports, Profitability, Purchase Needs & Exports**: Filterable revenue/profit KPIs, `Collection by payment method`, **Device Reports**, **Product Profitability**, **Purchase Needs** BOM restock calculator, Operations Audit Log, CSV export, and formatted **Excel (`.xlsx`)** export.
+- **10 Granular Staff Permissions & 10-Tab Settings Hub**: Role presets (`owner`, `manager`, `staff`, `cashier`, `custom`) across 10 permission keys + edit account modal, live thermal **Receipt Preview**, station edit/delete/archive, Operations Log viewer, JSON backup/import, cleanup/wipe/reset.
 - **PWA Offline Sync & Super-Admin SaaS Console**: Live `/api/v1/health/offline-probe` indicator, primary offline terminal sync, 7-day Trial + Monthly/Yearly/Lifetime plans with InstaPay proof approval, and `super_admin` tenant provisioning & impersonation (`Login As`).
 
 ---

@@ -20,7 +20,7 @@ All endpoints are served under `/api/v1` (with compatibility aliases where noted
 
 ## 3. Devices, Types, Promotions & Rewards
 - `GET / POST /api/v1/device-types` & `DELETE /api/v1/device-types/{id}` — List 17 seeded + custom device types.
-- `GET / POST / PATCH /api/v1/devices` — Manage stations; rate updates append `DevicePriceHistory`.
+- `GET / POST / PATCH / api/v1/devices` & `DELETE /api/v1/devices/{id}` — Manage stations (delete or archive safely if historical sessions exist; rate updates append `DevicePriceHistory`).
 - `GET /api/v1/devices/{id}/price-history` — Rate change audit trail.
 - `POST /api/v1/devices/{id}/qr/regenerate` — Rotate `qr_token`.
 - `GET / POST / PATCH / DELETE /api/v1/promotions` — Time-window hourly discounts (`PERCENTAGE` / `FIXED_HOURLY_PRICE`).
@@ -41,12 +41,12 @@ All endpoints are served under `/api/v1` (with compatibility aliases where noted
 - `GET / POST / PATCH /api/v1/inventory`, `POST /api/v1/inventory/{id}/adjust`, `GET /api/v1/stock/shortages`, `GET /api/v1/stock/movements`.
 
 ## 6. Shifts, Treasury, Customers & Reports
-- `GET /api/v1/shifts/current`, `/shifts/history`, `POST /api/v1/shifts/open`, `POST /api/v1/shifts/close`, `GET /api/v1/shifts/{id}/x-report`.
+- `GET /api/v1/shifts/current`, `/shifts/history`, `POST /api/v1/shifts/open`, `POST /api/v1/shifts/close`, `GET /api/v1/shifts/{id}/x-report` (`cash_breakdown` includes `credit_topups`, `debt_created`, `debt_settled`).
 - `GET / POST /api/v1/expenses`.
-- `GET / POST /api/v1/finance/transactions` (`INCOME` / `EXPENSE`), `GET /api/v1/finance/balance`.
+- `GET / POST /api/v1/finance/transactions` (`INCOME` / `EXPENSE`, `from_date` / `to_date` / `employee_id`), `GET /api/v1/finance/balance`.
 - `GET / POST /api/v1/customers` (`?include_archived=true`), `/pay`, `/ledger`, `/archive`, `/restore`.
-- `GET /api/v1/invoices`, `POST /api/v1/invoices/{id}/cancel`.
-- `GET /api/v1/reports/summary`, `/devices`, `/audit`, `/export.csv`, `/export.xlsx`.
+- `GET /api/v1/invoices` (`shift_id`, `payment_method`, `from_date`, `to_date`, `search`), `GET /api/v1/invoices/{id}` (full session segments & cafeteria line items), `POST /api/v1/invoices/{id}/cancel`.
+- `GET /api/v1/reports/summary`, `/devices`, `/product-profitability`, `/product-profitability.csv`, `/purchase-needs`, `/purchase-needs.csv`, `/audit` (`search`, `action`, `from_date`, `to_date`, `offset`), `/export.csv`, `/export.xlsx`.
 
 ## 7. Offline & SaaS Platform
 - `GET /api/v1/health`, `GET /api/v1/health/offline-probe`, `GET / POST /api/v1/offline/terminals`, `POST /api/v1/offline/sync`.

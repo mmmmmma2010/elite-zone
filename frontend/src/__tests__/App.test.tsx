@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "../components/CommandPalette";
+import { DeviceCard } from "../components/DeviceCard";
 import { translations } from "../i18n/translations";
 import { GuestQrOrderPage } from "../pages/GuestQrOrderPage";
 import { LoginPage } from "../pages/LoginPage";
@@ -112,5 +113,43 @@ describe("PS-Cafe-Pro Frontend", () => {
     expect(screen.getByPlaceholderText("Search pages, stations, or customers...")).toBeInTheDocument();
     expect(screen.getByText("PS5 - 01")).toBeInTheDocument();
     expect(screen.getByText("Ahmed Ali")).toBeInTheDocument();
+  });
+
+  it("toggles password visibility on LoginPage and renders DeviceCard quick actions", () => {
+    render(<LoginPage lang="en" onToggleLang={vi.fn()} onSuccess={vi.fn()} />);
+    const toggleBtn = screen.getByRole("button", { name: "Show password" });
+    fireEvent.click(toggleBtn);
+    const pwInput = screen.getByDisplayValue("owner123") as HTMLInputElement;
+    expect(pwInput.type).toBe("text");
+
+    const onQuickStartOpen = vi.fn();
+    render(
+      <DeviceCard
+        device={{
+          id: "dev-1",
+          name: "PS5 - 01",
+          device_type: "PS5",
+          rate_single: "60.00",
+          rate_multi: "80.00",
+          rate_match: "25.00",
+          supports_matches: true,
+          status: "available",
+          sort_order: 1,
+          qr_token: "tok-1",
+          active_session: null,
+        }}
+        currency="EGP"
+        lang="en"
+        onStart={vi.fn()}
+        onQuickStartOpen={onQuickStartOpen}
+        onStartTimed={vi.fn()}
+        onStartWithCustomer={vi.fn()}
+        onManage={vi.fn()}
+        onShowQr={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText("START OPEN"));
+    expect(onQuickStartOpen).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("SET TIME")).toBeInTheDocument();
   });
 });

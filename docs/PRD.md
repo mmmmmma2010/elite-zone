@@ -60,13 +60,15 @@ It replaces scattered spreadsheets and manual timers with accurate segmented tim
 - Authorized staff can search and cancel invoices with a mandatory reason.
 
 ### 3.5 Shifts, X-Report, Treasury & Customer Tabs
-- **Shift Reconciliation**: Tracks `opening_float`, `cash_sales`, `card_sales`, `wallet_sales`, `instapay_sales`, `non_cash_total`, `credit_sales`, `credit_consumed`, `gaming_total`, `cafeteria_total`, `other_income`, debt repayments, expenses, and `expected_cash`. Cashiers perform blind closing counts.
+- **Shift Reconciliation**: Tracks `opening_float`, `cash_sales`, `card_sales`, `wallet_sales`, `instapay_sales`, `non_cash_total`, `credit_sales`, `credit_consumed`, `credit_topups`, `debt_created`, `debt_settled`, `gaming_total`, `cafeteria_total`, `other_income`, debt repayments, expenses, and `expected_cash` (auto-refreshes every 30s). Cashiers perform blind closing counts.
 - **X-Report**: Live mid-shift printable snapshot without closing the shift.
-- **Treasury Ledger (`FinanceTransaction`)**: Non-shift/treasury `INCOME` & `EXPENSE` entries filterable by type and employee with running treasury balance KPIs.
-- **Customers**: Track customer balance (tab debt vs prepaid credit), accept repayments across payment methods, view ledger, and **Archive / Restore** customers cleanly.
+- **Treasury Ledger (`FinanceTransaction`)**: Non-shift/treasury `INCOME` & `EXPENSE` entries filterable by type, employee, and date (`All time` / `Today` / `Custom period`) with running treasury balance KPIs.
+- **Customers**: Track customer balance (tab debt vs prepaid credit), live customer search, accept repayments across payment methods, view ledger, and **Archive / Restore** customers cleanly.
+- **Floor Quick-Start Controls & Dual Theme**: Direct **`START OPEN`**, **`SET TIME`** (quick-pick minutes modal), and **`Start with customer`** buttons on available stations; Light & Dark theme switcher persisted locally; grouped sidebar (`Operations`, `Management`, `Account`) with WhatsApp Contact Support card.
+- **Reports, Profitability & Purchase Needs**: Date/shift/payment-method filters, `Collection by payment method`, **View Invoice** modal with itemized line items, **Device Reports** modal, **Product Profitability**, and **Purchase Needs** restock calculations with CSV/Excel export.
 
 ### 3.6 Settings Hub, Data Management & PWA Offline Mode
-- **9-Tab Settings Hub**: General & Security (change password revoking open JWT sessions via `token_version`), Discount & Service, Receipt Printing (`58MM` / `80MM` / `A4`, header, footer, copies, auto-print), Devices & Types, Promotions, Rewards, Staff & 10 Permissions, Offline Primary Terminal registration + sync, and Sensitive Data Management (JSON backup, import preview/apply preserving owner credentials, >90d cleanup, wipe billing, factory reset).
+- **10-Tab Settings Hub**: General & Security (change password with confirm input revoking open JWT sessions via `token_version`), Discount & Service, Receipt Printing (`58MM` / `80MM` / `A4`, live thermal **Receipt Preview**, reset defaults, copies stepper, auto-print), Devices & Types (edit/archive/delete stations + Price History), Promotions, Rewards, Staff & 10 Permissions (KPI counts + edit account modal), **Operations Log (Audit)** with search/action/date filters & JSON payload details, Offline Primary Terminal registration + sync, and Sensitive Data Management (JSON backup, import preview/apply preserving owner credentials, >90d cleanup, wipe billing, factory reset).
 - **PWA + Connectivity Probe**: `manifest.webmanifest`, live `/api/v1/health/offline-probe` indicator (`Online` / `Checking...` / `Offline`), and `/api/v1/offline/sync`.
 
 ### 3.7 Platform Super-Admin & Subscriptions
