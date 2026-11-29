@@ -239,6 +239,14 @@ def test_finance_treasury_shortages_offline_and_platform_saas(client: TestClient
 
     # Analytics & invoice line-item detail endpoints (as owner on default tenant)
     login_as(client, "owner", "owner123")
+    coffee = next(i for i in client.get("/api/v1/menu").json()["items"] if i["name_en"] == "Turkish Coffee")
+    coffee_ord = client.post(
+        "/api/v1/orders",
+        headers={"Idempotency-Key": "v2-coffee-analytics-1"},
+        json={"order_type": "takeaway", "payment_method": "cash", "items": [{"menu_item_id": coffee["id"], "qty": 1}]},
+    )
+    assert coffee_ord.status_code == 201
+
     prof = client.get("/api/v1/reports/product-profitability")
     assert prof.status_code == 200
     assert len(prof.json()) >= 1
