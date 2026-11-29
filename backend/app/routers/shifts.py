@@ -1,4 +1,4 @@
-"""Shift open, blind shift status, and cash drawer reconciliation closing endpoints."""
+"""Shift open, blind shift status, X-report snapshot, and cash drawer reconciliation closing endpoints."""
 
 from datetime import datetime, timezone
 
@@ -15,12 +15,16 @@ from app.schemas.finance import (
     ShiftCashBreakdown,
     ShiftOut,
 )
-from app.security import get_current_user
+from app.security import effective_tenant_id, get_current_user, user_has_permission
 from app.services.audit import api_error, write_audit_log
 from app.services.billing import quantize_money
 from app.services.shifts import compute_shift_cash_summary
 
 router = APIRouter(prefix="/api/v1/shifts", tags=["shifts"])
+
+
+def _can_see_expected_live(user: User) -> bool:
+    return user.role in ("owner", "admin", "manager", "super_admin") or user_has_permission(user, "reports")
 
 
 def _serialize_shift(
@@ -61,9 +65,10 @@ def open_shift(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShiftOut:
+    tid = effective_tenant_id(user)
     existing = db.scalar(
         select(Shift).where(
-            Shift.tenant_id == user.tenant_id,
+            Shift.tenant_id == tid,
             Shift.cashier_id == user.id,
             Shift.status == "open",
         )
@@ -72,7 +77,7 @@ def open_shift(
         raise api_error(409, "SHIFT_ALREADY_OPEN", "لديك وردية مفتوحة بالفعل", "You already have an open shift")
 
     shift = Shift(
-        tenant_id=user.tenant_id,
+        tenant_id=tid,
         cashier_id=user.id,
         opening_float=quantize_money(payload.opening_float),
         status="open",
@@ -81,7 +86,7 @@ def open_shift(
     db.flush()
     write_audit_log(
         db,
-        tenant_id=user.tenant_id,
+        tenant_id=tid,
         actor_id=user.id,
         action="shift_opened",
         entity_type="shift",
@@ -91,7 +96,7 @@ def open_shift(
     db.commit()
 
     loaded = db.scalar(select(Shift).options(selectinload(Shift.cashier)).where(Shift.id == shift.id))
-    return _serialize_shift(db, loaded, include_expected=(user.role in ("owner", "manager")))
+    return _serialize_shift(db, loaded, include_expected=_can_see_expected_live(user))
 
 
 @router.get("/current", response_model=ShiftOut | None)
@@ -99,19 +104,38 @@ def get_current_shift(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShiftOut | None:
+    tid = effective_tenant_id(user)
     shift = db.scalar(
         select(Shift)
         .options(selectinload(Shift.cashier))
         .where(
-            Shift.tenant_id == user.tenant_id,
+            Shift.tenant_id == tid,
             Shift.cashier_id == user.id,
             Shift.status == "open",
         )
     )
     if not shift:
         return None
-    # Blind Shift Enforcement: cashiers do NOT see expected_cash while shift is open.
-    return _serialize_shift(db, shift, include_expected=(user.role in ("owner", "manager")))
+    # Blind Shift Enforcement: cashiers without reports permission do NOT see expected_cash while shift is open.
+    return _serialize_shift(db, shift, include_expected=_can_see_expected_live(user))
+
+
+@router.get("/{shift_id}/x-report", response_model=ShiftOut)
+def get_shift_x_report(
+    shift_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ShiftOut:
+    """Mid-shift X-Report snapshot for reconciliation and printing."""
+    tid = effective_tenant_id(user)
+    shift = db.scalar(
+        select(Shift)
+        .options(selectinload(Shift.cashier))
+        .where(Shift.id == shift_id, Shift.tenant_id == tid)
+    )
+    if not shift:
+        raise api_error(404, "SHIFT_NOT_FOUND", "الوردية غير موجودة", "Shift not found")
+    return _serialize_shift(db, shift, include_expected=True)
 
 
 @router.post("/close", response_model=ShiftOut)
@@ -120,11 +144,12 @@ def close_shift(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShiftOut:
+    tid = effective_tenant_id(user)
     shift = db.scalar(
         select(Shift)
         .options(selectinload(Shift.cashier))
         .where(
-            Shift.tenant_id == user.tenant_id,
+            Shift.tenant_id == tid,
             Shift.cashier_id == user.id,
             Shift.status == "open",
         )
@@ -147,7 +172,7 @@ def close_shift(
 
     write_audit_log(
         db,
-        tenant_id=user.tenant_id,
+        tenant_id=tid,
         actor_id=user.id,
         action="shift_closed",
         entity_type="shift",
@@ -169,18 +194,19 @@ def shift_history(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ShiftOut]:
+    tid = effective_tenant_id(user)
     stmt = (
         select(Shift)
         .options(selectinload(Shift.cashier))
-        .where(Shift.tenant_id == user.tenant_id)
+        .where(Shift.tenant_id == tid)
         .order_by(Shift.opened_at.desc())
         .limit(100)
     )
-    if user.role == "cashier":
+    if not _can_see_expected_live(user):
         stmt = stmt.where(Shift.cashier_id == user.id, Shift.status == "closed")
 
     rows = db.scalars(stmt).all()
     return [
-        _serialize_shift(db, s, include_expected=(s.status == "closed" or user.role in ("owner", "manager")))
+        _serialize_shift(db, s, include_expected=(s.status == "closed" or _can_see_expected_live(user)))
         for s in rows
     ]

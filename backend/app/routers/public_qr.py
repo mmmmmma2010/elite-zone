@@ -1,4 +1,4 @@
-"""Public guest QR self-ordering endpoints linked directly to each device's active session."""
+"""Public guest QR self-ordering endpoints (/api/v1/public/qr/{qr_token}): orders land as pending for staff confirmation."""
 
 from decimal import Decimal
 
@@ -12,7 +12,7 @@ from app.models.gaming import Device
 from app.models.gaming import Session as GamingSession
 from app.models.pos import MenuCategory, MenuItem, Order, OrderItem, RecipeIngredient
 from app.realtime import floor_ws_manager
-from app.routers.pos import _serialize_order
+from app.routers.pos import _product_stock_status, _serialize_order
 from app.schemas.pos import (
     MenuCategoryOut,
     OrderOut,
@@ -24,7 +24,7 @@ from app.schemas.pos import (
 )
 from app.services.audit import api_error, write_audit_log
 from app.services.billing import calculate_session_totals, quantize_money
-from app.services.inventory import compute_menu_item_cogs, deduct_inventory_for_order
+from app.services.inventory import compute_menu_item_cogs
 
 router = APIRouter(prefix="/api/v1/public/qr", tags=["public-qr"])
 
@@ -71,6 +71,19 @@ def get_public_qr_context(qr_token: str, db: Session = Depends(get_db)) -> Publi
         .execution_options(populate_existing=True)
     )
 
+    public_items = [
+        PublicMenuItemOut(
+            id=m.id,
+            category_id=m.category_id,
+            name_ar=m.name_ar,
+            name_en=m.name_en,
+            price=m.price,
+            made_to_order=m.made_to_order,
+            stock_status=_product_stock_status(m),
+        )
+        for m in menu_items
+    ]
+
     if not active_session:
         return PublicQrContextOut(
             cafe_name=tenant.name if tenant else "PS-Cafe-Pro",
@@ -80,16 +93,7 @@ def get_public_qr_context(qr_token: str, db: Session = Depends(get_db)) -> Publi
             device_type=device.device_type,
             has_active_session=False,
             categories=[MenuCategoryOut.model_validate(c) for c in categories],
-            items=[
-                PublicMenuItemOut(
-                    id=m.id,
-                    category_id=m.category_id,
-                    name_ar=m.name_ar,
-                    name_en=m.name_en,
-                    price=m.price,
-                )
-                for m in menu_items
-            ],
+            items=public_items,
             session_orders=[],
         )
 
@@ -130,16 +134,7 @@ def get_public_qr_context(qr_token: str, db: Session = Depends(get_db)) -> Publi
         orders_total=totals["orders_total"],
         grand_total=totals["grand_total"],
         categories=[MenuCategoryOut.model_validate(c) for c in categories],
-        items=[
-            PublicMenuItemOut(
-                id=m.id,
-                category_id=m.category_id,
-                name_ar=m.name_ar,
-                name_en=m.name_en,
-                price=m.price,
-            )
-            for m in menu_items
-        ],
+        items=public_items,
         session_orders=session_orders,
     )
 
@@ -152,6 +147,7 @@ async def create_public_qr_order(
     idempotency_key_header: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ) -> OrderOut:
+    """Guest submits QR order -> lands as 'pending' until staff confirms onto the session bill."""
     idem_key = (idempotency_key_header or payload.idempotency_key or "").strip()
     if not idem_key:
         raise api_error(
@@ -170,7 +166,7 @@ async def create_public_qr_order(
     )
     if existing_order:
         response.status_code = 200
-        return _serialize_order(existing_order)
+        return _serialize_order(existing_order, device_name=device.name)
 
     session = db.scalar(
         select(GamingSession)
@@ -212,7 +208,7 @@ async def create_public_qr_order(
         source="qr",
         customer_note=note,
         payment_method=None,
-        status="confirmed",
+        status="pending",
     )
     db.add(order)
     db.flush()
@@ -244,16 +240,6 @@ async def create_public_qr_order(
 
     order.total_amount = quantize_money(total_amount)
     order.total_cogs = quantize_money(total_cogs)
-    db.flush()
-
-    low_stock_alerts = deduct_inventory_for_order(
-        db,
-        tenant_id=device.tenant_id,
-        actor_id=session.opened_by,
-        order_id=order.id,
-        menu_items_by_id=menu_by_id,
-        order_items=created_items,
-    )
 
     write_audit_log(
         db,
@@ -267,6 +253,7 @@ async def create_public_qr_order(
             "device_id": device.id,
             "device_name": device.name,
             "session_id": session.id,
+            "status": "pending",
             "total_amount": str(order.total_amount),
         },
     )
@@ -283,12 +270,12 @@ async def create_public_qr_order(
         device_id=device.id,
         session_id=session.id,
         payload={
+            "order_id": order.id,
+            "status": "pending",
             "device_name": device.name,
             "total_amount": str(order.total_amount),
             "customer_note": note,
             "items": [{"name": oi.item_name_snapshot, "qty": oi.qty} for oi in created_items],
         },
     )
-    if low_stock_alerts:
-        await floor_ws_manager.broadcast("low_stock", payload={"items": low_stock_alerts})
-    return _serialize_order(loaded, low_stock_alerts)
+    return _serialize_order(loaded, device_name=device.name)

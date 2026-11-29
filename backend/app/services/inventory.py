@@ -1,4 +1,4 @@
-"""Recipe COGS computation and atomic inventory deduction / void restoration."""
+"""Recipe COGS computation and atomic inventory deduction / void restoration for products & raw materials."""
 
 from decimal import Decimal
 
@@ -33,10 +33,25 @@ def deduct_inventory_for_order(
     menu_items_by_id: dict[str, MenuItem],
     order_items: list[OrderItem],
 ) -> list[dict]:
-    """Deduct recipe ingredients atomically and return any newly low-stock items."""
+    """Deduct product stock (if not made_to_order) and recipe raw materials atomically."""
     required_by_inv: dict[str, Decimal] = {}
     for oi in order_items:
         menu_item = menu_items_by_id[oi.menu_item_id]
+        if not menu_item.made_to_order:
+            menu_item.stock_qty = int(menu_item.stock_qty) - int(oi.qty)
+            db.add(
+                StockMovement(
+                    tenant_id=tenant_id,
+                    inventory_item_id=None,
+                    menu_item_id=menu_item.id,
+                    actor_id=actor_id,
+                    movement_type="sale",
+                    qty_delta=-Decimal(oi.qty),
+                    unit_cost=compute_menu_item_cogs(menu_item),
+                    reference_id=order_id,
+                    reason="POS product sale",
+                )
+            )
         for ing in menu_item.recipe_ingredients:
             delta = Decimal(ing.qty_required) * Decimal(oi.qty)
             required_by_inv[ing.inventory_item_id] = required_by_inv.get(ing.inventory_item_id, Decimal("0.00")) + delta
@@ -61,12 +76,13 @@ def deduct_inventory_for_order(
             StockMovement(
                 tenant_id=tenant_id,
                 inventory_item_id=inv.id,
+                menu_item_id=None,
                 actor_id=actor_id,
                 movement_type="sale",
                 qty_delta=-qty_used,
                 unit_cost=inv.unit_cost,
                 reference_id=order_id,
-                reason="POS order sale",
+                reason="POS recipe deduction",
             )
         )
         if Decimal(inv.current_qty) <= Decimal(inv.min_threshold):
@@ -90,9 +106,25 @@ def restore_inventory_for_void(
     actor_id: str,
     order: Order,
 ) -> None:
-    """Restore recipe ingredients when a manager/owner voids an order."""
+    """Restore product stock and recipe raw materials when a confirmed order is voided."""
     restore_by_inv: dict[str, Decimal] = {}
     for oi in order.items:
+        menu_item = db.get(MenuItem, oi.menu_item_id)
+        if menu_item and not menu_item.made_to_order:
+            menu_item.stock_qty = int(menu_item.stock_qty) + int(oi.qty)
+            db.add(
+                StockMovement(
+                    tenant_id=tenant_id,
+                    inventory_item_id=None,
+                    menu_item_id=menu_item.id,
+                    actor_id=actor_id,
+                    movement_type="void_restore",
+                    qty_delta=Decimal(oi.qty),
+                    unit_cost=oi.unit_cogs,
+                    reference_id=order.id,
+                    reason=order.void_reason,
+                )
+            )
         recipes = db.scalars(
             select(RecipeIngredient).where(RecipeIngredient.menu_item_id == oi.menu_item_id)
         ).all()
@@ -119,6 +151,7 @@ def restore_inventory_for_void(
             StockMovement(
                 tenant_id=tenant_id,
                 inventory_item_id=inv.id,
+                menu_item_id=None,
                 actor_id=actor_id,
                 movement_type="void_restore",
                 qty_delta=qty_back,
