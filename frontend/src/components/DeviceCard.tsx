@@ -37,8 +37,10 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
     BILLIARDS: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
   };
 
+  const isUnavailable = device.status === "maintenance" || device.status === "offline";
+
   const cardBorder =
-    device.status === "maintenance"
+    isUnavailable
       ? "border-slate-700/80 opacity-70"
       : isExpired
         ? "border-rose-500 shadow-[0_0_25px_rgba(244,63,94,0.2)] animate-pulse"
@@ -53,10 +55,18 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
       <div>
         <div className="flex items-start justify-between gap-2 mb-3">
           <div>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${badgeColors[device.device_type] ?? badgeColors.PS4}`}>
-              {device.device_type === "VIP" ? <Sparkles className="w-3 h-3" /> : device.device_type === "PC" ? <Monitor className="w-3 h-3" /> : <Gamepad2 className="w-3 h-3" />}
-              {device.device_type}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${badgeColors[device.device_type] ?? badgeColors.PS4}`}>
+                {device.device_type === "VIP" ? <Sparkles className="w-3 h-3" /> : device.device_type === "PC" ? <Monitor className="w-3 h-3" /> : <Gamepad2 className="w-3 h-3" />}
+                {device.device_type}
+              </span>
+              {device.active_promotion_name && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  {device.active_promotion_name}
+                </span>
+              )}
+            </div>
             <h3 className="text-lg font-extrabold text-white mt-1.5">{device.name}</h3>
           </div>
 
@@ -71,7 +81,7 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
             </button>
             <span
               className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-              device.status === "maintenance"
+              isUnavailable
                 ? "bg-slate-700 text-slate-300"
                 : isExpired
                   ? "bg-rose-500 text-white"
@@ -84,6 +94,8 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
           >
             {device.status === "maintenance"
               ? t("maintenance")
+              : device.status === "offline"
+                ? t("offline")
               : isExpired
                 ? t("expired")
                 : session?.status === "paused"
@@ -138,15 +150,17 @@ export function DeviceCard({ device, currency, lang, onStart, onManage, onShowQr
               <span>{t("multi")}:</span>
               <span className="text-slate-200 font-semibold">{formatMoney(device.rate_multi, currency, lang)}/h</span>
             </div>
-            <div className="flex justify-between">
-              <span>{t("match")}:</span>
-              <span className="text-slate-200 font-semibold">{formatMoney(device.rate_match, currency, lang)}</span>
-            </div>
+            {device.supports_matches !== false && (
+              <div className="flex justify-between">
+                <span>{t("match")}:</span>
+                <span className="text-slate-200 font-semibold">{formatMoney(device.rate_match, currency, lang)}</span>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {device.status === "maintenance" ? null : session ? (
+      {isUnavailable ? null : session ? (
         <button
           onClick={() => onManage(device)}
           className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition"

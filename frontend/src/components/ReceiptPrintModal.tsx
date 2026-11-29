@@ -1,45 +1,51 @@
 import { Printer, X } from "lucide-react";
 import { getT } from "../i18n/translations";
-import type { Lang, SessionDetail } from "../types";
+import type { Lang, SessionDetail, TenantInfo } from "../types";
 import { formatDateTime, formatMoney } from "../utils/format";
 
 interface ReceiptPrintModalProps {
   receipt: SessionDetail;
-  cafeName: string;
+  tenant: TenantInfo;
   cashierName: string;
-  currency: string;
   lang: Lang;
   onClose: () => void;
 }
 
 export function ReceiptPrintModal({
   receipt,
-  cafeName,
+  tenant,
   cashierName,
-  currency,
   lang,
   onClose,
 }: ReceiptPrintModalProps) {
   const t = getT(lang);
+  const currency = tenant.currency;
+  const paperClass =
+    tenant.paper_size === "58MM"
+      ? "paper-58mm"
+      : tenant.paper_size === "A4"
+        ? "paper-a4"
+        : "paper-80mm";
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-[#131a2a] border border-slate-700 rounded-2xl p-5 shadow-2xl">
         <div className="flex items-center justify-between mb-4 no-print">
-          <h3 className="font-bold text-white">{t("printReceipt")}</h3>
+          <h3 className="font-bold text-white">
+            {t("printReceipt")} ({tenant.paper_size})
+          </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-white">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 80mm Printable Receipt */}
         <div
           id="thermal-receipt"
-          className="bg-white text-black rounded-xl p-4 text-xs space-y-3 font-mono"
+          className={`${paperClass} bg-white text-black rounded-xl p-4 text-xs space-y-3 font-mono`}
         >
           <div className="text-center border-b border-dashed border-gray-400 pb-2">
-            <div className="text-base font-extrabold">{cafeName}</div>
-            <div>PS-Cafe-Pro Receipt</div>
+            <div className="text-base font-extrabold">{tenant.receipt_header || tenant.name}</div>
+            {receipt.invoice_number && <div className="font-bold text-xs">{receipt.invoice_number}</div>}
             <div className="text-[10px] text-gray-600">{formatDateTime(receipt.ended_at, lang)}</div>
           </div>
 
@@ -51,10 +57,6 @@ export function ReceiptPrintModal({
             <div className="flex justify-between">
               <span>Cashier:</span>
               <span>{cashierName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Payment:</span>
-              <span className="uppercase font-bold">{receipt.payment_method}</span>
             </div>
           </div>
 
@@ -103,14 +105,36 @@ export function ReceiptPrintModal({
                 <span>-{formatMoney(receipt.discount_amount, currency, lang)}</span>
               </div>
             )}
+            {Number(receipt.service_charge) > 0 && (
+              <div className="flex justify-between">
+                <span>{t("serviceCharge")}:</span>
+                <span>{formatMoney(receipt.service_charge, currency, lang)}</span>
+              </div>
+            )}
+            {Number(receipt.rounding_adjustment) > 0 && (
+              <div className="flex justify-between">
+                <span>{t("roundingLabel")}:</span>
+                <span>+{formatMoney(receipt.rounding_adjustment, currency, lang)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm font-extrabold border-t border-gray-400 pt-1">
               <span>{t("grandTotal")}:</span>
               <span>{formatMoney(receipt.grand_total, currency, lang)}</span>
             </div>
+            {receipt.payments && receipt.payments.length > 0 && (
+              <div className="pt-1 text-[10px] text-gray-700 space-y-0.5">
+                {receipt.payments.map((p, i) => (
+                  <div key={i} className="flex justify-between">
+                    <span className="uppercase">{p.method}</span>
+                    <span>{formatMoney(p.amount, currency, lang)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="text-center text-[10px] text-gray-600 pt-2 border-t border-dashed border-gray-400">
-            شكراً لزيارتكم — Thank you for playing!
+            {tenant.receipt_footer || "شكراً لزيارتكم — Thank you for playing!"}
           </div>
         </div>
 

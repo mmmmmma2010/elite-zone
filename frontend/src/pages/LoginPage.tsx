@@ -45,7 +45,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#0b0f1a] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-[#131a2a] border border-slate-800 rounded-2xl shadow-2xl p-8">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -84,7 +84,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
               />
             </div>
           </div>
@@ -98,7 +98,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
               />
             </div>
           </div>
@@ -114,7 +114,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
 
         <div className="mt-6 pt-5 border-t border-slate-800">
           <p className="text-xs text-slate-400 mb-2.5">{t("demoQuickLogin")}</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => fillDemo("owner", "owner123")}
@@ -135,6 +135,13 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
               className="px-2 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold"
             >
               {t("cashier")}
+            </button>
+            <button
+              type="button"
+              onClick={() => fillDemo("superadmin", "superadmin123")}
+              className="px-2 py-2 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 text-xs font-semibold"
+            >
+              {t("super_admin")}
             </button>
           </div>
         </div>

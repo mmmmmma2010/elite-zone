@@ -326,10 +326,20 @@ export function GuestQrOrderPage({ qrToken, lang, onToggleLang }: GuestQrOrderPa
                           )}
                           <span
                             className={`px-2 py-0.5 rounded font-bold text-[10px] ${
-                              ord.status === "voided" ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"
+                              ord.status === "voided" || ord.status === "rejected"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : ord.status === "pending"
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-emerald-500/20 text-emerald-300"
                             }`}
                           >
-                            {ord.status === "voided" ? t("voided") : t("confirmed")}
+                            {ord.status === "voided"
+                              ? t("voided")
+                              : ord.status === "rejected"
+                                ? t("rejected")
+                                : ord.status === "pending"
+                                  ? t("pending")
+                                  : t("confirmed")}
                           </span>
                         </div>
                       </div>

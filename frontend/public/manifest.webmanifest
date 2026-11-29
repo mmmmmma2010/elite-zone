@@ -1,0 +1,11 @@
+{
+  "name": "PS Cafe Pro",
+  "short_name": "PS Cafe Pro",
+  "description": "Offline-capable terminal for PlayStation lounges and cafeteria POS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0f1a",
+  "theme_color": "#0b0f1a",
+  "lang": "ar",
+  "dir": "rtl"
+}
