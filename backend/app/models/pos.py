@@ -42,6 +42,10 @@ class MenuItem(Base):
     name_ar: Mapped[str] = mapped_column(String(100), nullable=False)
     name_en: Mapped[str] = mapped_column(String(100), nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    made_to_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    min_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -59,10 +63,11 @@ class InventoryItem(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     name_ar: Mapped[str] = mapped_column(String(100), nullable=False)
     name_en: Mapped[str] = mapped_column(String(100), nullable=False)
-    unit: Mapped[str] = mapped_column(String(16), nullable=False)  # pcs | g | ml
+    unit: Mapped[str] = mapped_column(String(16), nullable=False)  # pcs | g | ml | kg | l
     current_qty: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     min_threshold: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
 
@@ -84,7 +89,8 @@ class StockMovement(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    inventory_item_id: Mapped[str] = mapped_column(String(36), ForeignKey("inventory_items.id"), nullable=False)
+    inventory_item_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("inventory_items.id"), nullable=True)
+    menu_item_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("menu_items.id"), nullable=True)
     actor_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
     movement_type: Mapped[str] = mapped_column(String(24), nullable=False)  # sale | void_restore | purchase | adjustment
     qty_delta: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
@@ -93,7 +99,8 @@ class StockMovement(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
-    inventory_item: Mapped["InventoryItem"] = relationship()
+    inventory_item: Mapped["InventoryItem | None"] = relationship()
+    menu_item: Mapped["MenuItem | None"] = relationship()
 
 
 class Order(Base):
@@ -111,7 +118,7 @@ class Order(Base):
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="staff")  # staff | qr
     customer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     payment_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed")  # confirmed | voided
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="confirmed")  # pending | confirmed | voided | rejected
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     total_cogs: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
 
