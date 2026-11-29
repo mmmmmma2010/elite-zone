@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowDownCircle, ArrowUpCircle, Banknote, Plus, Wallet } from "lucide-react";
+import { Activity, ArrowDownCircle, ArrowUpCircle, Banknote, Plus, Wallet, X } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { FinanceBalance, FinanceTransaction, Lang } from "../types";
@@ -16,7 +16,11 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
   const [transactions, setTransactions] = useState<FinanceTransaction[]>([]);
   const [filterType, setFilterType] = useState<"ALL" | "INCOME" | "EXPENSE">("ALL");
   const [employeeFilter, setEmployeeFilter] = useState<string>("ALL");
+  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "CUSTOM">("ALL");
+  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
 
+  const [modalOpen, setModalOpen] = useState(false);
   const [txType, setTxType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
   const [category, setCategory] = useState("supplies");
   const [amount, setAmount] = useState("");
@@ -26,16 +30,26 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
 
   const loadFinance = useCallback(async () => {
     try {
+      const qs = new URLSearchParams();
+      if (dateFilter === "TODAY") {
+        const today = new Date().toISOString().slice(0, 10);
+        qs.set("from_date", today);
+        qs.set("to_date", today);
+      } else if (dateFilter === "CUSTOM") {
+        if (fromDate) qs.set("from_date", fromDate);
+        if (toDate) qs.set("to_date", toDate);
+      }
+      const query = qs.toString() ? `?${qs.toString()}` : "";
       const [bal, txs] = await Promise.all([
         apiFetch<FinanceBalance>("/api/v1/finance/balance"),
-        apiFetch<FinanceTransaction[]>("/api/v1/finance/transactions"),
+        apiFetch<FinanceTransaction[]>(`/api/v1/finance/transactions${query}`),
       ]);
       setBalance(bal);
       setTransactions(txs);
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed to load finance data");
     }
-  }, [lang]);
+  }, [lang, dateFilter, fromDate, toDate]);
 
   useEffect(() => {
     loadFinance();
@@ -73,6 +87,7 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
       });
       setAmount("");
       setDescription("");
+      setModalOpen(false);
       await loadFinance();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
@@ -88,6 +103,14 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
           <Banknote className="w-5 h-5 text-cyan-400" />
           {t("navFinance")}
         </h2>
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          {lang === "ar" ? "عملية جديدة" : "New transaction"}
+        </button>
       </div>
 
       {error && (
@@ -97,25 +120,7 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
       )}
 
       {balance && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/30">
-            <div className="text-xs text-slate-400 flex items-center gap-1.5">
-              <ArrowUpCircle className="w-4 h-4 text-emerald-400" />
-              {t("incomeLabel")}
-            </div>
-            <div className="text-2xl font-extrabold text-emerald-400 mt-1">
-              {formatMoney(balance.total_income, currency, lang)}
-            </div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-rose-500/30">
-            <div className="text-xs text-slate-400 flex items-center gap-1.5">
-              <ArrowDownCircle className="w-4 h-4 text-rose-400" />
-              {t("expenseLabel")}
-            </div>
-            <div className="text-2xl font-extrabold text-rose-400 mt-1">
-              {formatMoney(balance.total_expenses, currency, lang)}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-[#131a2a] border border-cyan-500/40">
             <div className="text-xs text-slate-400 flex items-center gap-1.5">
               <Wallet className="w-4 h-4 text-cyan-400" />
@@ -125,89 +130,38 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
               {formatMoney(balance.treasury_balance, currency, lang)}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Add Treasury Entry */}
-      <form
-        onSubmit={handleCreate}
-        className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
-      >
-        <div>
-          <label className="block text-[11px] text-slate-400 mb-1">Type</label>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTxType("INCOME")}
-              className={`py-2 rounded-xl text-xs font-bold border ${
-                txType === "INCOME"
-                  ? "bg-emerald-500 text-slate-950 border-emerald-400"
-                  : "bg-[#0b0f19] border-slate-700 text-slate-300"
-              }`}
-            >
+          <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/30">
+            <div className="text-xs text-slate-400 flex items-center gap-1.5">
+              <ArrowUpCircle className="w-4 h-4 text-emerald-400" />
               {t("incomeLabel")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTxType("EXPENSE")}
-              className={`py-2 rounded-xl text-xs font-bold border ${
-                txType === "EXPENSE"
-                  ? "bg-rose-500 text-slate-950 border-rose-400"
-                  : "bg-[#0b0f19] border-slate-700 text-slate-300"
-              }`}
-            >
+            </div>
+            <div className="text-2xl font-extrabold text-emerald-400 mt-1">
+              +{formatMoney(balance.total_income, currency, lang)}
+            </div>
+          </div>
+          <div className="p-4 rounded-2xl bg-[#131a2a] border border-rose-500/30">
+            <div className="text-xs text-slate-400 flex items-center gap-1.5">
+              <ArrowDownCircle className="w-4 h-4 text-rose-400" />
               {t("expenseLabel")}
-            </button>
+            </div>
+            <div className="text-2xl font-extrabold text-rose-400 mt-1">
+              -{formatMoney(balance.total_expenses, currency, lang)}
+            </div>
+          </div>
+          <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+            <div className="text-xs text-slate-400 flex items-center gap-1.5">
+              <Activity className="w-4 h-4 text-indigo-400" />
+              {t("operationsCount")}
+            </div>
+            <div className="text-2xl font-extrabold text-white mt-1">{filtered.length}</div>
           </div>
         </div>
-
-        <div>
-          <label className="block text-[11px] text-slate-400 mb-1">{t("category")}</label>
-          <input
-            required
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] text-slate-400 mb-1">{t("amount")}</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            required
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] text-slate-400 mb-1">{t("description")}</label>
-          <input
-            required
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-60 text-slate-950 font-bold text-sm flex items-center justify-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" />
-          {t("save")}
-        </button>
-      </form>
+      )}
 
       {/* Filters + Ledger */}
       <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {(["ALL", "INCOME", "EXPENSE"] as const).map((tp) => (
               <button
                 key={tp}
@@ -224,18 +178,45 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
             ))}
           </div>
 
-          <select
-            value={employeeFilter}
-            onChange={(e) => setEmployeeFilter(e.target.value)}
-            className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200"
-          >
-            <option value="ALL">{t("all")}</option>
-            {employees.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value as "ALL" | "TODAY" | "CUSTOM")}
+              className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-1.5 text-slate-200"
+            >
+              <option value="ALL">All time</option>
+              <option value="TODAY">Today</option>
+              <option value="CUSTOM">Custom period</option>
+            </select>
+            {dateFilter === "CUSTOM" && (
+              <>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+                />
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+                />
+              </>
+            )}
+            <select
+              value={employeeFilter}
+              onChange={(e) => setEmployeeFilter(e.target.value)}
+              className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-1.5 text-slate-200"
+            >
+              <option value="ALL">{t("all")}</option>
+              {employees.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -289,6 +270,81 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
           </table>
         </div>
       </div>
+
+      {/* New Transaction Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form onSubmit={handleCreate} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-white">{lang === "ar" ? "عملية جديدة" : "New transaction"}</h3>
+              <button type="button" onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTxType("INCOME")}
+                className={`py-2 rounded-xl text-xs font-bold border ${
+                  txType === "INCOME"
+                    ? "bg-emerald-500 text-slate-950 border-emerald-400"
+                    : "bg-[#0b0f19] border-slate-700 text-slate-300"
+                }`}
+              >
+                {t("incomeLabel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTxType("EXPENSE")}
+                className={`py-2 rounded-xl text-xs font-bold border ${
+                  txType === "EXPENSE"
+                    ? "bg-rose-500 text-slate-950 border-rose-400"
+                    : "bg-[#0b0f19] border-slate-700 text-slate-300"
+                }`}
+              >
+                {t("expenseLabel")}
+              </button>
+            </div>
+            <input
+              required
+              placeholder={t("category")}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              placeholder={`${t("amount")} (${currency})`}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <textarea
+              required
+              rows={2}
+              placeholder={t("description")}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setModalOpen(false)} className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold">
+                {t("cancel")}
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs"
+              >
+                {t("confirm")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

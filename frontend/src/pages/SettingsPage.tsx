@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Database,
   Download,
+  Edit3,
+  Eye,
   Gift,
   History,
   KeyRound,
@@ -10,18 +12,22 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  Search,
   Settings as SettingsIcon,
   Shield,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
   Wifi,
+  X,
 } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { DeviceQrModal } from "../components/DeviceQrModal";
 import { getT } from "../i18n/translations";
 import {
   ALL_PERMISSIONS,
+  type AuditLog,
   type DeviceFloor,
   type DevicePriceHistory,
   type DeviceType,
@@ -54,6 +60,7 @@ type SettingsTab =
   | "promotions"
   | "rewards"
   | "staff"
+  | "audit"
   | "offline"
   | "data";
 
@@ -78,6 +85,35 @@ export function SettingsPage({
   // Change password
   const [curPw, setCurPw] = useState("");
   const [newPw, setNewPw] = useState("");
+  const [confirmNewPw, setConfirmNewPw] = useState("");
+
+  // Print UI helpers
+  const [showSystemNameInHeader, setShowSystemNameInHeader] = useState(true);
+
+  // Edit station modal
+  const [editDevice, setEditDevice] = useState<DeviceFloor | null>(null);
+  const [editDevName, setEditDevName] = useState("");
+  const [editDevType, setEditDevType] = useState("");
+  const [editRateSingle, setEditRateSingle] = useState("");
+  const [editRateMulti, setEditRateMulti] = useState("");
+  const [editRateMatch, setEditRateMatch] = useState("");
+  const [editSupportsMatches, setEditSupportsMatches] = useState(true);
+
+  // Edit staff modal
+  const [editUser, setEditUser] = useState<User | null>(null);
+  const [editUserName, setEditUserName] = useState("");
+  const [editUserRole, setEditUserRole] = useState<UserRole>("staff");
+  const [editUserPerms, setEditUserPerms] = useState<StaffPermission[]>([]);
+  const [editUserActive, setEditUserActive] = useState(true);
+
+  // Operations Log (Audit)
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditAction, setAuditAction] = useState("");
+  const [auditFrom, setAuditFrom] = useState("");
+  const [auditTo, setAuditTo] = useState("");
+  const [auditPage, setAuditPage] = useState(0);
+  const [auditDetail, setAuditDetail] = useState<AuditLog | null>(null);
 
   // Devices & DeviceTypes & Price History
   const [deviceTypes, setDeviceTypes] = useState<DeviceType[]>([]);
@@ -156,9 +192,32 @@ export function SettingsPage({
     }
   }, []);
 
+  const loadAuditLogs = useCallback(
+    async (pageIdx = auditPage) => {
+      try {
+        const qs = new URLSearchParams({ limit: "25", offset: String(pageIdx * 25) });
+        if (auditAction) qs.set("action", auditAction);
+        if (auditFrom) qs.set("from_date", auditFrom);
+        if (auditTo) qs.set("to_date", auditTo);
+        if (auditSearch.trim()) qs.set("search", auditSearch.trim());
+        const rows = await apiFetch<AuditLog[]>(`/api/v1/reports/audit?${qs.toString()}`);
+        setAuditLogs(rows);
+      } catch {
+        // ignore if permission absent
+      }
+    },
+    [auditAction, auditFrom, auditTo, auditSearch, auditPage],
+  );
+
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (activeTab === "audit") {
+      loadAuditLogs();
+    }
+  }, [activeTab, loadAuditLogs]);
 
   const saveSettings = async (patch: Partial<TenantSettingsFull>) => {
     setError(null);
@@ -180,6 +239,10 @@ export function SettingsPage({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (confirmNewPw && newPw !== confirmNewPw) {
+      setError(lang === "ar" ? "كلمة المرور الجديدة غير متطابقة" : "Passwords do not match");
+      return;
+    }
     try {
       await apiFetch("/api/v1/auth/change-password", {
         method: "POST",
@@ -187,7 +250,65 @@ export function SettingsPage({
       });
       setCurPw("");
       setNewPw("");
+      setConfirmNewPw("");
       setNotice(lang === "ar" ? "تم تغيير كلمة المرور" : "Password changed");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleSaveEditDevice = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editDevice) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/devices/${editDevice.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editDevName,
+          device_type: editDevType,
+          rate_single: editRateSingle,
+          rate_multi: editRateMulti,
+          rate_match: editRateMatch,
+          supports_matches: editSupportsMatches,
+        }),
+      });
+      setEditDevice(null);
+      setNotice(lang === "ar" ? "تم تحديث الجهاز" : "Station updated");
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleDeleteDevice = async (deviceId: string) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/devices/${deviceId}`, { method: "DELETE" });
+      setNotice(lang === "ar" ? "تم حذف / أرشفة الجهاز" : "Station removed/archived");
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    }
+  };
+
+  const handleSaveEditUser = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editUser) return;
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/users/${editUser.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editUserName,
+          role: editUserRole,
+          permissions: editUserPerms,
+          is_active: editUserActive,
+        }),
+      });
+      setEditUser(null);
+      await loadAll();
+      setNotice(lang === "ar" ? "تم تحديث حساب الموظف" : "Staff account updated");
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
@@ -414,6 +535,7 @@ export function SettingsPage({
     { id: "promotions", label: t("promotionsTitle") },
     { id: "rewards", label: t("rewardsTitle") },
     { id: "staff", label: lang === "ar" ? "الموظفون والصلاحيات" : "Staff & 10 Perms" },
+    { id: "audit", label: t("auditLog") },
     { id: "offline", label: lang === "ar" ? "جهاز الأوفلاين" : "Offline Terminal" },
     { id: "data", label: lang === "ar" ? "إدارة البيانات" : "Data Management" },
   ];
@@ -537,6 +659,17 @@ export function SettingsPage({
               onChange={(e) => setNewPw(e.target.value)}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs"
             />
+            <input
+              type="password"
+              required
+              placeholder="Confirm New Password"
+              value={confirmNewPw}
+              onChange={(e) => setConfirmNewPw(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs"
+            />
+            <div className="text-[11px] text-slate-400">
+              {lang === "ar" ? "سيتم إنهاء جميع الجلسات المفتوحة بعد الحفظ." : "All open sessions end after saving."}
+            </div>
             <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">
               {t("save")}
             </button>
@@ -609,73 +742,147 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* 3. Printing */}
+      {/* 3. Printing & Live Receipt Preview */}
       {activeTab === "printing" && settings && (
-        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4 text-xs max-w-2xl">
-          <h3 className="font-bold text-white text-sm flex items-center gap-2">
-            <Printer className="w-4 h-4 text-cyan-400" />
-            {lang === "ar" ? "إعدادات الطباعة والفواتير" : "Receipt Printing"}
-          </h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-slate-400 block mb-1">Paper Size</label>
-              <select
-                value={settings.paperSize}
-                onChange={(e) => setSettings({ ...settings, paperSize: e.target.value as "58MM" | "80MM" | "A4" })}
-                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
-              >
-                <option value="58MM">58MM Thermal</option>
-                <option value="80MM">80MM Thermal</option>
-                <option value="A4">A4 Page</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-slate-400 block mb-1">Copies</label>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+            <h3 className="font-bold text-white text-sm flex items-center gap-2">
+              <Printer className="w-4 h-4 text-cyan-400" />
+              {lang === "ar" ? "إعدادات الطباعة والفواتير" : "Receipt Printing"}
+            </h3>
+            <label className="flex items-center gap-2 text-slate-200">
               <input
-                type="number"
-                min="1"
-                max="5"
-                value={settings.copies}
-                onChange={(e) => setSettings({ ...settings, copies: Number(e.target.value) })}
-                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                type="checkbox"
+                checked={settings.printEnabled}
+                onChange={(e) => setSettings({ ...settings, printEnabled: e.target.checked })}
               />
+              <span>Enable printing option at checkout</span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Paper Size</label>
+                <select
+                  value={settings.paperSize}
+                  onChange={(e) => setSettings({ ...settings, paperSize: e.target.value as "58MM" | "80MM" | "A4" })}
+                  className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+                >
+                  <option value="58MM">58MM Compact Thermal</option>
+                  <option value="80MM">80MM Standard Thermal</option>
+                  <option value="A4">A4 Standard Paper</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Copies</label>
+                <div className="flex items-center gap-2 bg-[#0b0f19] border border-slate-700 rounded-xl px-2 py-1">
+                  <button
+                    type="button"
+                    onClick={() => setSettings({ ...settings, copies: Math.max(1, settings.copies - 1) })}
+                    className="px-2 py-1 rounded bg-slate-800 font-bold"
+                  >
+                    −
+                  </button>
+                  <span className="flex-1 text-center font-bold text-white">{settings.copies}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSettings({ ...settings, copies: Math.min(5, settings.copies + 1) })}
+                    className="px-2 py-1 rounded bg-slate-800 font-bold"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-slate-200">
+              <input
+                type="checkbox"
+                checked={settings.autoPrint}
+                onChange={(e) => setSettings({ ...settings, autoPrint: e.target.checked })}
+              />
+              <span>Auto-print receipt on checkout</span>
+            </label>
+            <label className="flex items-center gap-2 text-slate-200">
+              <input
+                type="checkbox"
+                checked={showSystemNameInHeader}
+                onChange={(e) => setShowSystemNameInHeader(e.target.checked)}
+              />
+              <span>Show System Name in Header</span>
+            </label>
+            <input
+              placeholder="Receipt Header (Cafe Name)"
+              value={settings.receiptHeader ?? ""}
+              onChange={(e) => setSettings({ ...settings, receiptHeader: e.target.value })}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+            />
+            <input
+              placeholder="Receipt Footer"
+              value={settings.receiptFooter ?? ""}
+              onChange={(e) => setSettings({ ...settings, receiptFooter: e.target.value })}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  saveSettings({
+                    printEnabled: settings.printEnabled,
+                    paperSize: settings.paperSize,
+                    copies: settings.copies,
+                    autoPrint: settings.autoPrint,
+                    receiptHeader: settings.receiptHeader,
+                    receiptFooter: settings.receiptFooter,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+              >
+                {t("save")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  saveSettings({
+                    printEnabled: true,
+                    paperSize: "80MM",
+                    copies: 1,
+                    autoPrint: false,
+                    receiptHeader: cafeName,
+                    receiptFooter: "شكراً لزيارتكم • Thank you for visiting",
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-semibold"
+              >
+                Reset defaults
+              </button>
             </div>
           </div>
-          <label className="flex items-center gap-2 text-slate-200">
-            <input
-              type="checkbox"
-              checked={settings.autoPrint}
-              onChange={(e) => setSettings({ ...settings, autoPrint: e.target.checked })}
-            />
-            <span>Auto-print receipt on checkout</span>
-          </label>
-          <input
-            placeholder="Receipt Header"
-            value={settings.receiptHeader ?? ""}
-            onChange={(e) => setSettings({ ...settings, receiptHeader: e.target.value })}
-            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
-          />
-          <input
-            placeholder="Receipt Footer"
-            value={settings.receiptFooter ?? ""}
-            onChange={(e) => setSettings({ ...settings, receiptFooter: e.target.value })}
-            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2"
-          />
-          <button
-            type="button"
-            onClick={() =>
-              saveSettings({
-                paperSize: settings.paperSize,
-                copies: settings.copies,
-                autoPrint: settings.autoPrint,
-                receiptHeader: settings.receiptHeader,
-                receiptFooter: settings.receiptFooter,
-              })
-            }
-            className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold"
-          >
-            {t("save")}
-          </button>
+
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 flex flex-col items-center justify-center space-y-3">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">{t("receiptPreview")}</div>
+            <div
+              className={`bg-white text-slate-900 rounded-xl p-4 shadow-lg font-mono text-xs space-y-2 border border-slate-300 ${
+                settings.paperSize === "58MM" ? "w-56" : settings.paperSize === "A4" ? "w-full max-w-md" : "w-72"
+              }`}
+            >
+              {showSystemNameInHeader && (
+                <div className="text-center font-extrabold text-sm">{settings.receiptHeader || cafeName}</div>
+              )}
+              <div className="border-t border-dashed border-slate-400 pt-2 flex justify-between">
+                <span>جلسة #001</span>
+                <span>45 دقيقة</span>
+              </div>
+              <div className="flex justify-between">
+                <span>بيبسي ×2</span>
+                <span>20.00 {settings.currencySymbol}</span>
+              </div>
+              <div className="border-t border-dashed border-slate-400 pt-2 flex justify-between font-extrabold text-sm">
+                <span>الإجمالي</span>
+                <span>85.00 {settings.currencySymbol}</span>
+              </div>
+              <div className="text-center text-[10px] text-slate-600 pt-1">
+                {settings.receiptFooter || "شكراً لزيارتكم"}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -711,6 +918,22 @@ export function SettingsPage({
                   <div className="flex gap-1">
                     <button
                       type="button"
+                      onClick={() => {
+                        setEditDevice(d);
+                        setEditDevName(d.name);
+                        setEditDevType(d.device_type);
+                        setEditRateSingle(d.rate_single);
+                        setEditRateMulti(d.rate_multi);
+                        setEditRateMatch(d.rate_match);
+                        setEditSupportsMatches(d.supports_matches);
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      title="Edit station"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => openPriceHistory(d)}
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700"
                       title="Price History"
@@ -724,6 +947,14 @@ export function SettingsPage({
                       title={t("showQr")}
                     >
                       <QrCode className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDevice(d.id)}
+                      className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30"
+                      title="Delete / Archive"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -844,10 +1075,26 @@ export function SettingsPage({
       {/* 7. Staff & 10 Granular Permissions */}
       {activeTab === "staff" && (
         <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h3 className="font-bold text-white flex items-center gap-2">
-            <Shield className="w-4 h-4 text-cyan-400" />
-            {t("addUser")}
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-white flex items-center gap-2">
+              <Shield className="w-4 h-4 text-cyan-400" />
+              {t("addUser")}
+            </h3>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-lg bg-[#0b0f19] border border-slate-800 text-slate-300">
+                TOTAL: <strong className="text-white">{users.length}</strong>
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#0b0f19] border border-slate-800 text-slate-300">
+                STAFF: <strong className="text-emerald-300">{users.filter((u) => u.role === "staff" || u.role === "cashier").length}</strong>
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#0b0f19] border border-slate-800 text-slate-300">
+                CUSTOM: <strong className="text-amber-300">{users.filter((u) => u.role === "custom").length}</strong>
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#0b0f19] border border-slate-800 text-slate-300">
+                ADMINS: <strong className="text-cyan-300">{users.filter((u) => ["owner", "admin", "manager", "super_admin"].includes(u.role)).length}</strong>
+              </span>
+            </div>
+          </div>
           <form onSubmit={handleAddUser} className="space-y-3">
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
               <input required placeholder="Name" value={staffName} onChange={(e) => setStaffName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
@@ -876,12 +1123,28 @@ export function SettingsPage({
           </form>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             {users.map((u) => (
-              <div key={u.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 space-y-1">
-                <div className="flex justify-between">
-                  <div className="font-bold text-white">{u.name}</div>
-                  <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">{u.role}</span>
+              <div key={u.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 space-y-1.5">
+                <div className="flex justify-between items-center gap-2">
+                  <div className="font-bold text-white truncate">{u.name}</div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">{u.role}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditUser(u);
+                        setEditUserName(u.name);
+                        setEditUserRole(u.role);
+                        setEditUserPerms(u.permissions.filter((p): p is StaffPermission => ALL_PERMISSIONS.includes(p as StaffPermission)));
+                        setEditUserActive(u.is_active);
+                      }}
+                      className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                      title="Edit account"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
-                <div className="text-slate-400">@{u.username}</div>
+                <div className="text-slate-400">@{u.username} {!u.is_active ? "(disabled)" : ""}</div>
                 <div className="flex flex-wrap gap-1 pt-1">
                   {u.permissions.map((pm) => (
                     <span key={pm} className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">{pm}</span>
@@ -889,6 +1152,115 @@ export function SettingsPage({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* 7b. Operations Log (Audit) */}
+      {activeTab === "audit" && (
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h3 className="font-bold text-white flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-400" />
+            {t("auditLog")}
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-xs">
+            <div className="relative md:col-span-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3" />
+              <input
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Search operations..."
+                className="w-full ps-8 pe-3 py-1.5 bg-[#0b0f19] border border-slate-700 rounded-xl"
+              />
+            </div>
+            <input
+              value={auditAction}
+              onChange={(e) => setAuditAction(e.target.value)}
+              placeholder="Action (e.g. end_session)"
+              className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-1.5"
+            />
+            <input type="date" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2 py-1.5" />
+            <input type="date" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2 py-1.5" />
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditPage(0);
+                  loadAuditLogs(0);
+                }}
+                className="flex-1 py-1.5 rounded-xl bg-cyan-500 text-slate-950 font-bold"
+              >
+                {t("refresh")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditSearch("");
+                  setAuditAction("");
+                  setAuditFrom("");
+                  setAuditTo("");
+                  setAuditPage(0);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-300 font-bold"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-start">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2 text-start">Time</th>
+                  <th className="py-2 text-start">User</th>
+                  <th className="py-2 text-start">Operation</th>
+                  <th className="py-2 text-start">Reason</th>
+                  <th className="py-2 text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2 text-slate-400">{formatDateTime(log.created_at, lang)}</td>
+                    <td className="py-2 font-semibold text-white">{log.actor_name}</td>
+                    <td className="py-2 font-mono text-amber-300">{log.action}</td>
+                    <td className="py-2 text-slate-300">{log.reason || "—"}</td>
+                    <td className="py-2 text-end">
+                      <button
+                        type="button"
+                        onClick={() => setAuditDetail(log)}
+                        className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3 h-3" />
+                        Details
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Page {auditPage + 1} · {auditLogs.length} operations</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={auditPage === 0}
+                onClick={() => setAuditPage((p) => Math.max(0, p - 1))}
+                className="px-3 py-1 rounded-lg bg-slate-800 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={auditLogs.length < 25}
+                onClick={() => setAuditPage((p) => p + 1)}
+                className="px-3 py-1 rounded-lg bg-slate-800 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1038,6 +1410,103 @@ export function SettingsPage({
               ))}
               {priceHistory.length === 0 && <div className="text-slate-500">—</div>}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Station Modal */}
+      {editDevice && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveEditDevice} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="font-extrabold text-white text-sm">Edit Station</h3>
+              <button type="button" onClick={() => setEditDevice(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input required value={editDevName} onChange={(e) => setEditDevName(e.target.value)} placeholder="Station Name" className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+            <select value={editDevType} onChange={(e) => setEditDevType(e.target.value)} className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+              {(deviceTypes.length > 0 ? deviceTypes.map((dt) => dt.name) : ["PS5", "VIP", "PS4", "PC", "BILLIARDS"]).map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" step="0.01" required value={editRateSingle} onChange={(e) => setEditRateSingle(e.target.value)} placeholder="Single" className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-2" />
+              <input type="number" step="0.01" required value={editRateMulti} onChange={(e) => setEditRateMulti(e.target.value)} placeholder="Multi" className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-2" />
+              <input type="number" step="0.01" required value={editRateMatch} onChange={(e) => setEditRateMatch(e.target.value)} placeholder="Match" className="bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-2" />
+            </div>
+            <label className="flex items-center gap-2 text-slate-300">
+              <input type="checkbox" checked={editSupportsMatches} onChange={(e) => setEditSupportsMatches(e.target.checked)} />
+              <span>Supports matches</span>
+            </label>
+            <button type="submit" className="w-full py-2 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">
+              {t("save")}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Staff Modal */}
+      {editUser && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveEditUser} className="w-full max-w-lg bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="font-extrabold text-white text-sm">Edit Account — @{editUser.username}</h3>
+              <button type="button" onClick={() => setEditUser(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input required value={editUserName} onChange={(e) => setEditUserName(e.target.value)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2" />
+              <select value={editUserRole} onChange={(e) => setEditUserRole(e.target.value as UserRole)} className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2">
+                <option value="staff">Staff</option>
+                <option value="cashier">{t("cashier")}</option>
+                <option value="manager">{t("manager")}</option>
+                <option value="custom">Custom</option>
+                <option value="owner">{t("owner")}</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-slate-300">
+              <input type="checkbox" checked={editUserActive} onChange={(e) => setEditUserActive(e.target.checked)} />
+              <span>Active account</span>
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {ALL_PERMISSION_KEYS.map((pk) => (
+                <label key={pk} className="flex items-center gap-1.5 p-1.5 rounded-lg bg-[#0b0f19] border border-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={editUserPerms.includes(pk)}
+                    onChange={() =>
+                      setEditUserPerms((prev) => (prev.includes(pk) ? prev.filter((x) => x !== pk) : [...prev, pk]))
+                    }
+                  />
+                  <span>{pk}</span>
+                </label>
+              ))}
+            </div>
+            <button type="submit" className="w-full py-2 rounded-xl bg-emerald-500 text-slate-950 font-extrabold">
+              {t("save")}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Audit Detail Modal */}
+      {auditDetail && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-white font-mono">{auditDetail.action}</h3>
+              <button type="button" onClick={() => setAuditDetail(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-slate-400">
+              {auditDetail.actor_name} • {formatDateTime(auditDetail.created_at, lang)} • {auditDetail.entity_type} ({auditDetail.entity_id})
+            </div>
+            <pre className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 text-cyan-300 overflow-x-auto max-h-64">
+              {auditDetail.payload_json}
+            </pre>
           </div>
         </div>
       )}

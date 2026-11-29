@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowLeftRight, Package, Plus } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Package, Plus, Search } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { InventoryItem, Lang, MenuCategory, MenuItem, StockMovement, UserRole } from "../types";
@@ -32,6 +32,10 @@ export function InventoryPage({
   const t = getT(lang);
   const canEdit = userRole === "owner" || userRole === "manager" || userRole === "admin";
   const [subTab, setSubTab] = useState<"stock" | "recipes" | "shortages" | "movements">("stock");
+
+  const [productSearch, setProductSearch] = useState("");
+  const [productCatFilter, setProductCatFilter] = useState("ALL");
+  const [productStatusFilter, setProductStatusFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT_OF_STOCK">("ALL");
 
   const [shortages, setShortages] = useState<StockShortagesResponse | null>(null);
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -151,6 +155,21 @@ export function InventoryPage({
     }
   };
 
+  const availableProductsCount = menuItems.filter((m) => m.made_to_order || m.stock_status === "IN_STOCK").length;
+  const lowProductsCount = menuItems.filter((m) => !m.made_to_order && m.stock_status === "LOW").length;
+  const outProductsCount = menuItems.filter((m) => !m.made_to_order && m.stock_status === "OUT_OF_STOCK").length;
+  const shortagesCount =
+    inventory.filter((i) => i.is_low_stock).length + lowProductsCount + outProductsCount;
+
+  const filteredMenuItems = menuItems.filter((m) => {
+    if (productCatFilter !== "ALL" && m.category_id !== productCatFilter) return false;
+    const effStatus = m.made_to_order ? "IN_STOCK" : m.stock_status;
+    if (productStatusFilter !== "ALL" && effStatus !== productStatusFilter) return false;
+    const q = productSearch.trim().toLowerCase();
+    if (q && !m.name_ar.toLowerCase().includes(q) && !m.name_en.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,9 +180,9 @@ export function InventoryPage({
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ["stock", t("inventoryStock")],
-              ["recipes", t("menuRecipes")],
-              ["shortages", t("shortagesTab")],
+              ["stock", `${t("inventoryStock")} (${inventory.length})`],
+              ["recipes", `${t("menuRecipes")} (${menuItems.length})`],
+              ["shortages", `${t("shortagesTab")} (${shortagesCount})`],
               ["movements", t("movementsTab")],
             ] as const
           ).map(([id, label]) => (
@@ -242,6 +261,54 @@ export function InventoryPage({
 
       {subTab === "recipes" && (
         <div className="space-y-4">
+          {/* Status KPI Filter Cards + Search + Category Filter */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            {(
+              [
+                ["ALL", `TOTAL PRODUCTS`, menuItems.length, "border-slate-800 text-white"],
+                ["IN_STOCK", `AVAILABLE NOW`, availableProductsCount, "border-emerald-500/30 text-emerald-400"],
+                ["LOW", `LOW STOCK`, lowProductsCount, "border-amber-500/30 text-amber-300"],
+                ["OUT_OF_STOCK", `OUT OF STOCK`, outProductsCount, "border-rose-500/30 text-rose-400"],
+              ] as const
+            ).map(([statusKey, title, count, cls]) => (
+              <button
+                key={statusKey}
+                type="button"
+                onClick={() => setProductStatusFilter(statusKey)}
+                className={`p-3.5 rounded-2xl bg-[#131a2a] border text-start transition ${
+                  productStatusFilter === statusKey ? "ring-2 ring-cyan-400 border-cyan-400" : cls
+                }`}
+              >
+                <div className="text-[10px] uppercase text-slate-400">{title}</div>
+                <div className="text-xl font-extrabold mt-1">{count}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3" />
+              <input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder={lang === "ar" ? "ابحث في المنتجات..." : "Search products..."}
+                className="w-full ps-8 pe-3 py-2 bg-[#131a2a] border border-slate-700 rounded-xl"
+              />
+            </div>
+            <select
+              value={productCatFilter}
+              onChange={(e) => setProductCatFilter(e.target.value)}
+              className="bg-[#131a2a] border border-slate-700 rounded-xl px-3 py-2"
+            >
+              <option value="ALL">{t("all")}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {lang === "ar" ? c.name_ar : c.name_en}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {canEdit && (
             <>
               <form onSubmit={handleAddCategory} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-2 items-end">
@@ -358,7 +425,7 @@ export function InventoryPage({
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {menuItems.map((m) => (
+            {filteredMenuItems.map((m) => (
               <div key={m.id} className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800 space-y-2">
                 <div className="flex justify-between items-start gap-2">
                   <div>

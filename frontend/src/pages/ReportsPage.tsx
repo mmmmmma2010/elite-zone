@@ -1,8 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
-import { Ban, BarChart3, Download, FileSpreadsheet, ReceiptText, Search, ShieldAlert } from "lucide-react";
+import {
+  Ban,
+  BarChart3,
+  Download,
+  Eye,
+  FileSpreadsheet,
+  Gamepad2,
+  Package,
+  Printer,
+  ReceiptText,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
-import type { AuditLog, DeviceUtilization, Invoice, Lang, ReportsSummary } from "../types";
+import type {
+  AuditLog,
+  DeviceUtilization,
+  Invoice,
+  InvoiceDetail,
+  Lang,
+  ProductProfitabilityRow,
+  PurchaseNeedRow,
+  ReportsSummary,
+  Shift,
+} from "../types";
 import { formatDateTime, formatMoney } from "../utils/format";
 
 interface ReportsPageProps {
@@ -10,37 +35,89 @@ interface ReportsPageProps {
   lang: Lang;
 }
 
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export function ReportsPage({ currency, lang }: ReportsPageProps) {
   const t = getT(lang);
+  const [fromDate, setFromDate] = useState(todayIso);
+  const [toDate, setToDate] = useState(todayIso);
+  const [shiftId, setShiftId] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [shifts, setShifts] = useState<Shift[]>([]);
+
   const [summary, setSummary] = useState<ReportsSummary | null>(null);
   const [devicesUtil, setDevicesUtil] = useState<DeviceUtilization[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [profitability, setProfitability] = useState<ProductProfitabilityRow[]>([]);
+  const [purchaseNeeds, setPurchaseNeeds] = useState<PurchaseNeedRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
   const [invoiceQuery, setInvoiceQuery] = useState("");
+  const [viewInvoice, setViewInvoice] = useState<InvoiceDetail | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
   const [cancelReason, setCancelReason] = useState("");
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+  const [selectedDevUtil, setSelectedDevUtil] = useState<DeviceUtilization | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [s, d, inv, a] = await Promise.all([
-        apiFetch<ReportsSummary>("/api/v1/reports/summary"),
-        apiFetch<DeviceUtilization[]>("/api/v1/reports/devices"),
-        apiFetch<Invoice[]>("/api/v1/invoices"),
-        apiFetch<AuditLog[]>("/api/v1/reports/audit?limit=50"),
-      ]);
-      setSummary(s);
-      setDevicesUtil(d);
-      setInvoices(inv);
-      setAuditLogs(a);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const loadAll = useCallback(
+    async (fDate = fromDate, tDate = toDate, sId = shiftId, pm = paymentMethod) => {
+      try {
+        const qsBase = new URLSearchParams();
+        if (fDate) qsBase.set("from_date", fDate);
+        if (tDate) qsBase.set("to_date", tDate);
+
+        const qsSummary = new URLSearchParams(qsBase);
+        if (sId) qsSummary.set("shift_id", sId);
+        if (pm) qsSummary.set("payment_method", pm);
+
+        const [s, d, inv, prof, needs, a, shList] = await Promise.all([
+          apiFetch<ReportsSummary>(`/api/v1/reports/summary?${qsSummary.toString()}`),
+          apiFetch<DeviceUtilization[]>(`/api/v1/reports/devices?${qsBase.toString()}`),
+          apiFetch<Invoice[]>(`/api/v1/invoices?${qsSummary.toString()}`),
+          apiFetch<ProductProfitabilityRow[]>(`/api/v1/reports/product-profitability?${qsBase.toString()}`),
+          apiFetch<PurchaseNeedRow[]>(`/api/v1/reports/purchase-needs?${qsBase.toString()}`),
+          apiFetch<AuditLog[]>("/api/v1/reports/audit?limit=50"),
+          apiFetch<Shift[]>("/api/v1/shifts/history?limit=30").catch(() => []),
+        ]);
+        setSummary(s);
+        setDevicesUtil(d);
+        setInvoices(inv);
+        setProfitability(prof);
+        setPurchaseNeeds(needs);
+        setAuditLogs(a);
+        setShifts(shList);
+      } catch {
+        // ignore
+      }
+    },
+    [fromDate, toDate, shiftId, paymentMethod],
+  );
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleResetFilters = () => {
+    const today = todayIso();
+    setFromDate(today);
+    setToDate(today);
+    setShiftId("");
+    setPaymentMethod("");
+    loadAll(today, today, "", "");
+  };
+
+  const handleOpenInvoice = async (invId: string) => {
+    setError(null);
+    try {
+      const detail = await apiFetch<InvoiceDetail>(`/api/v1/invoices/${invId}`);
+      setViewInvoice(detail);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.localized(lang) : "Failed to load invoice");
+    }
+  };
 
   const handleCancelInvoice = async () => {
     if (!cancelTarget || !cancelReason.trim()) return;
@@ -68,6 +145,12 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
     );
   });
 
+  const nonCashTotal = summary
+    ? Number(summary.payment_split.card ?? 0) +
+      Number(summary.payment_split.wallet ?? 0) +
+      Number(summary.payment_split.instapay ?? 0)
+    : 0;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -76,6 +159,17 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           {t("reportsTitle")}
         </h2>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedDevUtil(devicesUtil[0] ?? null);
+              setDeviceModalOpen(true);
+            }}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs inline-flex items-center gap-1.5 border border-slate-700"
+          >
+            <Gamepad2 className="w-4 h-4 text-cyan-400" />
+            {t("deviceReports")}
+          </button>
           <a
             href="/api/v1/reports/export.xlsx"
             className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5"
@@ -93,33 +187,144 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
         </div>
       </div>
 
+      {/* Filter Bar */}
+      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end text-xs">
+        <div>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">From</label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">To</label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">Shift</label>
+          <select
+            value={shiftId}
+            onChange={(e) => setShiftId(e.target.value)}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+          >
+            <option value="">All shifts</option>
+            {shifts.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.cashier_name} ({formatDateTime(s.opened_at, lang)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">{t("paymentMethod")}</label>
+          <select
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value)}
+            className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
+          >
+            <option value="">{t("all")}</option>
+            <option value="cash">{t("cash")}</option>
+            <option value="card">{t("card")}</option>
+            <option value="wallet">{t("wallet")}</option>
+            <option value="instapay">{t("instapay")}</option>
+            <option value="credit">{t("credit")}</option>
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={() => loadAll()}
+          className="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold"
+        >
+          {t("confirm")}
+        </button>
+        <button
+          type="button"
+          onClick={handleResetFilters}
+          className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold inline-flex items-center justify-center gap-1"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Reset
+        </button>
+      </div>
+
       {error && (
         <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">
           {error}
         </div>
       )}
 
+      {/* 5 KPI Cards */}
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
-            <div className="text-xs text-slate-400">{t("gamingRevenue")}</div>
-            <div className="text-xl font-extrabold text-cyan-300 mt-1">{formatMoney(summary.gaming_revenue, currency, lang)}</div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
-            <div className="text-xs text-slate-400">{t("cafeteriaRevenue")}</div>
-            <div className="text-xl font-extrabold text-amber-300 mt-1">{formatMoney(summary.cafeteria_revenue, currency, lang)}</div>
-          </div>
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
-            <div className="text-xs text-slate-400">{t("cogs")} + {t("expenses")}</div>
-            <div className="text-xl font-extrabold text-rose-400 mt-1">
-              {formatMoney(Number(summary.cafeteria_cogs) + Number(summary.expenses_total), currency, lang)}
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/40">
+              <div className="text-[11px] uppercase text-emerald-300">{t("netProfit")}</div>
+              <div className="text-xl font-extrabold text-emerald-400 mt-1">{formatMoney(summary.net_profit, currency, lang)}</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+              <div className="text-[11px] uppercase text-slate-400">{t("gamingRevenue")}</div>
+              <div className="text-xl font-extrabold text-cyan-300 mt-1">{formatMoney(summary.gaming_revenue, currency, lang)}</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+              <div className="text-[11px] uppercase text-slate-400">{t("cafeteriaRevenue")}</div>
+              <div className="text-xl font-extrabold text-amber-300 mt-1">{formatMoney(summary.cafeteria_revenue, currency, lang)}</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+              <div className="text-[11px] uppercase text-slate-400">{t("incomeLabel")}</div>
+              <div className="text-xl font-extrabold text-emerald-300 mt-1">+{formatMoney(summary.other_income, currency, lang)}</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+              <div className="text-[11px] uppercase text-slate-400">{t("cogs")} + {t("expenses")}</div>
+              <div className="text-xl font-extrabold text-rose-400 mt-1">
+                -{formatMoney(Number(summary.cafeteria_cogs) + Number(summary.expenses_total), currency, lang)}
+              </div>
             </div>
           </div>
-          <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/40">
-            <div className="text-xs text-emerald-300">{t("netProfit")}</div>
-            <div className="text-xl font-extrabold text-emerald-400 mt-1">{formatMoney(summary.net_profit, currency, lang)}</div>
+
+          {/* Collection by payment method */}
+          <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 space-y-2.5">
+            <h3 className="text-xs font-bold uppercase text-slate-400">Collection by Payment Method</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                <div className="text-slate-400">{t("cash")}</div>
+                <div className="text-base font-extrabold text-emerald-400 mt-0.5">
+                  {formatMoney(summary.payment_split.cash ?? "0.00", currency, lang)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                <div className="text-slate-400">{t("card")}</div>
+                <div className="text-base font-extrabold text-white mt-0.5">
+                  {formatMoney(summary.payment_split.card ?? "0.00", currency, lang)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                <div className="text-slate-400">{t("wallet")}</div>
+                <div className="text-base font-extrabold text-white mt-0.5">
+                  {formatMoney(summary.payment_split.wallet ?? "0.00", currency, lang)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                <div className="text-slate-400">{t("instapay")}</div>
+                <div className="text-base font-extrabold text-fuchsia-300 mt-0.5">
+                  {formatMoney(summary.payment_split.instapay ?? "0.00", currency, lang)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0b0f19] border border-cyan-500/30">
+                <div className="text-cyan-300">NON-CASH TOTAL</div>
+                <div className="text-base font-extrabold text-cyan-300 mt-0.5">
+                  {formatMoney(nonCashTotal.toFixed(2), currency, lang)}
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Invoices Explorer (SES- / CAF-) */}
@@ -148,7 +353,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
               <th className="py-2 text-start">Total</th>
               <th className="py-2 text-start">Status</th>
               <th className="py-2 text-start">Time</th>
-              <th className="py-2 text-end">Action</th>
+              <th className="py-2 text-end">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
@@ -169,9 +374,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                 <td className="py-2.5">
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      inv.status === "CANCELLED"
-                        ? "bg-rose-500/20 text-rose-300"
-                        : "bg-emerald-500/20 text-emerald-300"
+                      inv.status === "CANCELLED" ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"
                     }`}
                   >
                     {inv.status}
@@ -179,16 +382,26 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                 </td>
                 <td className="py-2.5 text-slate-400">{formatDateTime(inv.created_at, lang)}</td>
                 <td className="py-2.5 text-end">
-                  {inv.status !== "CANCELLED" && (
+                  <div className="inline-flex gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setCancelTarget(inv)}
-                      className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1"
+                      onClick={() => handleOpenInvoice(inv.id)}
+                      className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[11px] font-bold inline-flex items-center gap-1"
                     >
-                      <Ban className="w-3 h-3" />
-                      {t("cancel")}
+                      <Eye className="w-3 h-3" />
+                      {t("viewInvoice")}
                     </button>
-                  )}
+                    {inv.status !== "CANCELLED" && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(inv)}
+                        className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Ban className="w-3 h-3" />
+                        {t("cancel")}
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -196,31 +409,89 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
         </table>
       </div>
 
-      {/* Device Utilization */}
-      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 overflow-x-auto">
-        <h3 className="font-bold text-white mb-3">{t("navFloor")}</h3>
-        <table className="w-full text-xs text-start">
-          <thead className="text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2 text-start">Device</th>
-              <th className="py-2 text-start">Type</th>
-              <th className="py-2 text-start">Sessions</th>
-              <th className="py-2 text-start">Minutes</th>
-              <th className="py-2 text-start">{t("gamingRevenue")}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/70">
-            {devicesUtil.map((d) => (
-              <tr key={d.device_id}>
-                <td className="py-2.5 font-bold text-white">{d.device_name}</td>
-                <td className="py-2.5">{d.device_type}</td>
-                <td className="py-2.5">{d.sessions_count}</td>
-                <td className="py-2.5">{d.total_minutes}</td>
-                <td className="py-2.5 font-bold text-cyan-300">{formatMoney(d.gaming_revenue, currency, lang)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Product Profitability & Purchase Needs */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3 overflow-x-auto">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white flex items-center gap-2 text-sm">
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+              {t("productProfitability")}
+            </h3>
+            <a
+              href={`/api/v1/reports/product-profitability.csv?from_date=${fromDate}&to_date=${toDate}`}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1"
+            >
+              <Download className="w-3 h-3" />
+              CSV
+            </a>
+          </div>
+          {profitability.length === 0 ? (
+            <div className="text-xs text-slate-500 py-4 text-center">No sales in this period</div>
+          ) : (
+            <table className="w-full text-xs text-start">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-1.5 text-start">Item</th>
+                  <th className="py-1.5 text-start">Qty</th>
+                  <th className="py-1.5 text-start">Rev</th>
+                  <th className="py-1.5 text-start">COGS</th>
+                  <th className="py-1.5 text-start">Profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {profitability.map((r) => (
+                  <tr key={r.menu_item_id}>
+                    <td className="py-2 font-semibold text-white">{lang === "ar" ? r.name_ar : r.name_en}</td>
+                    <td className="py-2">{r.qty_sold}</td>
+                    <td className="py-2">{formatMoney(r.revenue, currency, lang)}</td>
+                    <td className="py-2 text-rose-300">{formatMoney(r.cogs, currency, lang)}</td>
+                    <td className="py-2 font-bold text-emerald-400">{formatMoney(r.net_profit, currency, lang)} ({r.margin_pct}%)</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3 overflow-x-auto">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-white flex items-center gap-2 text-sm">
+              <Package className="w-4 h-4 text-amber-400" />
+              {t("purchaseNeeds")}
+            </h3>
+            <a
+              href={`/api/v1/reports/purchase-needs.csv?from_date=${fromDate}&to_date=${toDate}`}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1"
+            >
+              <Download className="w-3 h-3" />
+              CSV
+            </a>
+          </div>
+          {purchaseNeeds.length === 0 ? (
+            <div className="text-xs text-slate-500 py-4 text-center">No recipe consumption in this period</div>
+          ) : (
+            <table className="w-full text-xs text-start">
+              <thead className="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-1.5 text-start">Material</th>
+                  <th className="py-1.5 text-start">Used</th>
+                  <th className="py-1.5 text-start">In Stock</th>
+                  <th className="py-1.5 text-start">Reorder</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {purchaseNeeds.map((n) => (
+                  <tr key={n.inventory_item_id}>
+                    <td className="py-2 font-semibold text-white">{lang === "ar" ? n.name_ar : n.name_en}</td>
+                    <td className="py-2">{n.consumed_qty} {n.unit}</td>
+                    <td className="py-2 text-slate-400">{n.current_qty} {n.unit}</td>
+                    <td className="py-2 font-bold text-amber-300">{n.suggested_reorder_qty} {n.unit}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
 
       {/* Immutable Audit Log */}
@@ -252,6 +523,176 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           </tbody>
         </table>
       </div>
+
+      {/* View Invoice Detail Modal */}
+      {viewInvoice && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-start border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-lg font-extrabold text-white font-mono">{viewInvoice.invoice_number}</h3>
+                <p className="text-xs text-slate-400">
+                  {viewInvoice.invoice_type} • {formatDateTime(viewInvoice.created_at, lang)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                  {viewInvoice.status}
+                </span>
+                <button onClick={() => setViewInvoice(null)} className="text-slate-400 hover:text-white">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-[#0b0f19] p-3 rounded-xl border border-slate-800">
+              <div>
+                <span className="text-slate-400 block">Cashier</span>
+                <span className="font-bold text-white">{viewInvoice.cashier_name}</span>
+              </div>
+              {viewInvoice.device_name && (
+                <div>
+                  <span className="text-slate-400 block">Device</span>
+                  <span className="font-bold text-white">{viewInvoice.device_name} ({viewInvoice.device_type})</span>
+                </div>
+              )}
+              {viewInvoice.customer_name && (
+                <div>
+                  <span className="text-slate-400 block">Customer</span>
+                  <span className="font-bold text-white">{viewInvoice.customer_name}</span>
+                </div>
+              )}
+              {viewInvoice.session_minutes !== null && viewInvoice.session_minutes !== undefined && (
+                <div>
+                  <span className="text-slate-400 block">Duration</span>
+                  <span className="font-bold text-cyan-300">{viewInvoice.session_minutes} min</span>
+                </div>
+              )}
+            </div>
+
+            <div className="max-h-48 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="py-1.5 text-start">ITEM</th>
+                    <th className="py-1.5 text-start">QTY</th>
+                    <th className="py-1.5 text-start">PRICE</th>
+                    <th className="py-1.5 text-end">TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {viewInvoice.line_items.map((li, idx) => (
+                    <tr key={idx}>
+                      <td className="py-1.5 text-white font-semibold">{li.label}</td>
+                      <td className="py-1.5 text-slate-300">{li.qty}</td>
+                      <td className="py-1.5 text-slate-300">{formatMoney(li.unit_price, currency, lang)}</td>
+                      <td className="py-1.5 text-end font-bold text-cyan-300">{formatMoney(li.total, currency, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-1 text-xs border-t border-slate-800 pt-3">
+              <div className="flex justify-between text-slate-400">
+                <span>Before Discount</span>
+                <span>{formatMoney(viewInvoice.subtotal_before_discount, currency, lang)}</span>
+              </div>
+              {Number(viewInvoice.discount_amount) > 0 && (
+                <div className="flex justify-between text-amber-300">
+                  <span>{t("discount")}</span>
+                  <span>-{formatMoney(viewInvoice.discount_amount, currency, lang)}</span>
+                </div>
+              )}
+              {Number(viewInvoice.service_charge) > 0 && (
+                <div className="flex justify-between text-slate-300">
+                  <span>{t("serviceCharge")}</span>
+                  <span>+{formatMoney(viewInvoice.service_charge, currency, lang)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-base font-extrabold text-cyan-300 pt-1">
+                <span>{t("grandTotal")}</span>
+                <span>{formatMoney(viewInvoice.total, currency, lang)}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-2">
+                {viewInvoice.payments.map((p, idx) => (
+                  <span key={idx} className="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-slate-200">
+                    {p.method}: {formatMoney(p.amount, currency, lang)}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {t("printReceipt")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewInvoice(null)}
+                className="flex-1 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-extrabold"
+              >
+                {t("confirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Device Reports Modal */}
+      {deviceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-white flex items-center gap-2">
+                <Gamepad2 className="w-4 h-4 text-cyan-400" />
+                {t("deviceReports")}
+              </h3>
+              <button onClick={() => setDeviceModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto text-xs">
+              {devicesUtil.map((d) => (
+                <button
+                  key={d.device_id}
+                  type="button"
+                  onClick={() => setSelectedDevUtil(d)}
+                  className={`p-3 rounded-xl border text-start transition ${
+                    selectedDevUtil?.device_id === d.device_id
+                      ? "bg-cyan-500/20 border-cyan-400 text-white"
+                      : "bg-[#0b0f19] border-slate-800 text-slate-300"
+                  }`}
+                >
+                  <div className="font-bold">{d.device_name}</div>
+                  <div className="text-[11px] text-slate-400">{d.device_type}</div>
+                </button>
+              ))}
+            </div>
+            {selectedDevUtil && (
+              <div className="p-4 rounded-xl bg-[#0b0f19] border border-slate-800 grid grid-cols-3 gap-3 text-xs">
+                <div>
+                  <div className="text-slate-400">Sessions</div>
+                  <div className="text-lg font-extrabold text-white">{selectedDevUtil.sessions_count}</div>
+                </div>
+                <div>
+                  <div className="text-slate-400">{t("minutes")}</div>
+                  <div className="text-lg font-extrabold text-amber-300">{selectedDevUtil.total_minutes}</div>
+                </div>
+                <div>
+                  <div className="text-slate-400">{t("gamingRevenue")}</div>
+                  <div className="text-lg font-extrabold text-cyan-300">{formatMoney(selectedDevUtil.gaming_revenue, currency, lang)}</div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {cancelTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">

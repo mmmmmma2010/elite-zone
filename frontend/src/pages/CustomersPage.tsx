@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Plus, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, Search, Users, X } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Customer, CustomerTransaction, Lang } from "../types";
@@ -16,9 +16,12 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
   const t = getT(lang);
   const [subTab, setSubTab] = useState<"active" | "archived">("active");
   const [allCustomers, setAllCustomers] = useState<Customer[]>(customers);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
   const [payTarget, setPayTarget] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<"cash" | "wallet" | "card" | "instapay">("cash");
@@ -39,9 +42,16 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
     loadAll();
   }, [loadAll]);
 
-  const visibleCustomers = allCustomers.filter((c) =>
-    subTab === "archived" ? Boolean(c.archived_at) : !c.archived_at,
-  );
+  const activeCount = allCustomers.filter((c) => !c.archived_at).length;
+  const archivedCount = allCustomers.filter((c) => Boolean(c.archived_at)).length;
+
+  const visibleCustomers = allCustomers.filter((c) => {
+    const matchesTab = subTab === "archived" ? Boolean(c.archived_at) : !c.archived_at;
+    if (!matchesTab) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return c.name.toLowerCase().includes(q) || (c.phone || "").toLowerCase().includes(q);
+  });
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -49,10 +59,12 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
     try {
       await apiFetch("/api/v1/customers", {
         method: "POST",
-        body: JSON.stringify({ name, phone: phone || null }),
+        body: JSON.stringify({ name, phone: phone || null, notes: notes || null }),
       });
       setName("");
       setPhone("");
+      setNotes("");
+      setAddModalOpen(false);
       onRefresh();
       await loadAll();
     } catch (err) {
@@ -103,55 +115,64 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
           <Users className="w-5 h-5 text-cyan-400" />
           {t("customersTitle")}
         </h2>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setSubTab("active")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold border ${
-              subTab === "active"
-                ? "bg-cyan-500 text-slate-950 border-cyan-400"
-                : "bg-[#131a2a] border-slate-800 text-slate-300"
-            }`}
-          >
-            {t("activeTab")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("archived")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold border ${
-              subTab === "archived"
-                ? "bg-cyan-500 text-slate-950 border-cyan-400"
-                : "bg-[#131a2a] border-slate-800 text-slate-300"
-            }`}
-          >
-            {t("archivedTab")}
-          </button>
+        <button
+          type="button"
+          onClick={() => setAddModalOpen(true)}
+          className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs flex items-center gap-1"
+        >
+          <Plus className="w-4 h-4" />
+          {t("addCustomer")}
+        </button>
+      </div>
+
+      {/* KPI & Sub-tab + Search */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+          <div className="text-xs text-slate-400">{t("activeTab")}</div>
+          <div className="text-2xl font-extrabold text-emerald-400 mt-1">{activeCount}</div>
+        </div>
+        <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+          <div className="text-xs text-slate-400">{t("archivedTab")}</div>
+          <div className="text-2xl font-extrabold text-slate-300 mt-1">{archivedCount}</div>
+        </div>
+        <div className="col-span-2 p-4 rounded-2xl bg-[#131a2a] border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setSubTab("active")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border ${
+                subTab === "active"
+                  ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                  : "bg-[#0b0f19] border-slate-700 text-slate-300"
+              }`}
+            >
+              {t("activeTab")} ({activeCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab("archived")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border ${
+                subTab === "archived"
+                  ? "bg-cyan-500 text-slate-950 border-cyan-400"
+                  : "bg-[#0b0f19] border-slate-700 text-slate-300"
+              }`}
+            >
+              {t("archivedTab")} ({archivedCount})
+            </button>
+          </div>
+          <div className="relative flex-1 min-w-[160px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute top-2.5 start-3" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("selectCustomer")}
+              className="w-full ps-8 pe-3 py-1.5 bg-[#0b0f19] border border-slate-700 rounded-xl text-xs"
+            />
+          </div>
         </div>
       </div>
 
       {error && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-sm">{error}</div>}
-
-      {subTab === "active" && (
-        <form onSubmit={handleAdd} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-3">
-          <input
-            required
-            placeholder={lang === "ar" ? "اسم العميل" : "Customer Name"}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="flex-1 min-w-[180px] bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-          />
-          <input
-            placeholder={lang === "ar" ? "رقم الهاتف" : "Phone"}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-48 bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-          />
-          <button type="submit" className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm flex items-center gap-1">
-            <Plus className="w-4 h-4" />
-            {t("addCustomer")}
-          </button>
-        </form>
-      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {visibleCustomers.map((c) => {
@@ -162,6 +183,7 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
                 <div>
                   <div className="font-bold text-white">{c.name}</div>
                   <div className="text-xs text-slate-400">{c.phone || "—"}</div>
+                  {c.notes && <div className="text-[11px] text-slate-500 mt-0.5">{c.notes}</div>}
                 </div>
                 <div className={`font-extrabold text-sm ${bal < 0 ? "text-rose-400" : bal > 0 ? "text-emerald-400" : "text-slate-300"}`}>
                   {formatMoney(c.balance, currency, lang)}
@@ -198,6 +220,48 @@ export function CustomersPage({ customers, currency, lang, onRefresh }: Customer
           );
         })}
       </div>
+
+      {/* Add Customer Modal */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form onSubmit={handleAdd} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-white">{t("addCustomer")}</h3>
+              <button type="button" onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              required
+              placeholder={lang === "ar" ? "اسم العميل" : "Name"}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <input
+              placeholder={lang === "ar" ? "رقم الهاتف" : "Phone"}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <textarea
+              rows={2}
+              placeholder={t("notes")}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+            />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setAddModalOpen(false)} className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold">
+                {t("cancel")}
+              </button>
+              <button type="submit" className="flex-1 py-2 rounded-xl bg-cyan-500 text-slate-950 font-extrabold text-xs">
+                {t("save")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {payTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">

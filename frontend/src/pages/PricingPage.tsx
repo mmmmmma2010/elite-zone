@@ -206,8 +206,26 @@ export function PricingPage({ currency, lang }: PricingPageProps) {
       )}
 
       {/* Request History & Proof Submission */}
-      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-3">
+      <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-5 space-y-4">
         <h3 className="font-bold text-white">{lang === "ar" ? "سجل طلبات الاشتراك" : "Subscription Requests"}</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+          {(
+            [
+              ["PENDING", "Pending", "text-amber-300"],
+              ["UNDER_REVIEW", "Under review", "text-cyan-300"],
+              ["APPROVED", "Approved", "text-emerald-400"],
+              ["REJECTED", "Rejected", "text-rose-400"],
+              ["CANCELLED", "Cancelled", "text-slate-400"],
+            ] as const
+          ).map(([st, label, cls]) => (
+            <div key={st} className="p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800">
+              <div className="text-[11px] text-slate-400">{label}</div>
+              <div className={`text-lg font-extrabold ${cls}`}>
+                {requests.filter((r) => r.status === st).length}
+              </div>
+            </div>
+          ))}
+        </div>
         <div className="space-y-2.5 text-xs">
           {requests.map((r) => (
             <div key={r.id} className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800 flex flex-wrap items-center justify-between gap-3">
