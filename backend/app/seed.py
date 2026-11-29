@@ -124,6 +124,49 @@ def seed_demo_data(db: Session) -> Tenant:
 
     existing_tenant = db.scalar(select(Tenant).limit(1))
     if existing_tenant:
+        now = datetime.now(timezone.utc)
+        if not db.scalar(select(TenantSettings).where(TenantSettings.tenant_id == existing_tenant.id)):
+            db.add(
+                TenantSettings(
+                    tenant_id=existing_tenant.id,
+                    currency=existing_tenant.currency,
+                    currency_symbol="ج.م",
+                    timezone="Africa/Cairo",
+                    round_to_nearest_5=False,
+                    discount_enabled=True,
+                    service_enabled=False,
+                    service_type="PERCENTAGE",
+                    service_value=Decimal("0.00"),
+                    print_enabled=True,
+                    paper_size="80MM",
+                    copies=1,
+                    auto_print=False,
+                    receipt_header=existing_tenant.name,
+                    receipt_footer="شكراً لزيارتكم — Thank you for playing!",
+                )
+            )
+        if not db.scalar(select(User).where(User.role == "super_admin").limit(1)):
+            db.add(
+                User(
+                    tenant_id=existing_tenant.id,
+                    name="مدير المنصة (Super Admin)",
+                    username="superadmin",
+                    email="superadmin@pscafepro.local",
+                    password_hash=hash_password("superadmin123"),
+                    role="super_admin",
+                    permissions_json=json.dumps(default_permissions_for_role("super_admin")),
+                )
+            )
+        if not db.scalar(select(Subscription).where(Subscription.tenant_id == existing_tenant.id).limit(1)):
+            db.add(
+                Subscription(
+                    tenant_id=existing_tenant.id,
+                    status="TRIAL",
+                    starts_at=now,
+                    ends_at=now + timedelta(days=7),
+                    price_at_activation=Decimal("0.00"),
+                )
+            )
         db.commit()
         return existing_tenant
 
