@@ -150,7 +150,7 @@ def get_invoice(
             started_at = sess.started_at
             ended_at = sess.ended_at
             if started_at and ended_at:
-                total_sec = max(0.0, (ensure_utc(ended_at) - ensure_utc(started_at)).total_seconds() - sess.total_paused_seconds)
+                total_sec = max(0.0, (ensure_utc(ended_at) - ensure_utc(started_at)).total_seconds())
                 session_minutes = int(round(total_sec / 60))
             for seg in sess.segments:
                 seg_dev = seg.device.name if seg.device else (dev.name if dev else "")
