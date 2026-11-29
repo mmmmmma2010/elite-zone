@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Gamepad2, Lock, User as UserIcon } from "lucide-react";
+import { Eye, EyeOff, Gamepad2, Lock, User as UserIcon } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { AuthResponse, Lang } from "../types";
@@ -14,6 +14,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
   const t = getT(lang);
   const [username, setUsername] = useState("owner");
   const [password, setPassword] = useState("owner123");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,12 +95,20 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute top-3.5 start-3.5" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
+                className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-10 text-slate-100 focus:outline-none focus:border-cyan-500"
               />
+              <button
+                type="button"
+                aria-label="Show password"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute top-3 end-3 text-slate-400 hover:text-cyan-400"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 

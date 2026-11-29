@@ -30,6 +30,7 @@ import type {
   ShiftBrief,
   Subscription,
   TenantInfo,
+  ThemeMode,
   User,
 } from "./types";
 
@@ -67,6 +68,13 @@ function playNotificationBeep() {
 
 export default function App() {
   const [lang, setLang] = useState<Lang>("ar");
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("ps_cafe_theme");
+      if (saved === "light" || saved === "dark") return saved;
+    }
+    return "dark";
+  });
   const guestQrToken = extractQrTokenFromPath();
   const [user, setUser] = useState<User | null>(null);
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
@@ -94,6 +102,15 @@ export default function App() {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("ps_cafe_theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.pathname === "/sign-up") {
@@ -299,12 +316,14 @@ export default function App() {
       pendingQrCount={pendingOrders.length}
       activeTab={tab}
       lang={lang}
+      theme={theme}
       trialDismissed={trialDismissed}
       onDismissTrial={() => setTrialDismissed(true)}
       onExitImpersonation={handleExitImpersonation}
       onOpenCommandPalette={() => setPaletteOpen(true)}
       onSelectTab={setTab}
       onToggleLang={() => setLang((l) => (l === "ar" ? "en" : "ar"))}
+      onToggleTheme={(next) => setTheme(next)}
       onOpenShiftModal={() => setShowShiftModal(true)}
       onLogout={handleLogout}
     >

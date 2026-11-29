@@ -1,5 +1,6 @@
 export type UserRole = "super_admin" | "owner" | "admin" | "manager" | "cashier" | "staff" | "custom";
 export type Lang = "ar" | "en";
+export type ThemeMode = "dark" | "light";
 
 export const ALL_PERMISSIONS = [
   "dashboard_sessions",
@@ -312,6 +313,9 @@ export interface ShiftCashBreakdown {
   non_cash_total: string;
   credit_sales: string;
   credit_consumed: string;
+  credit_topups?: string;
+  debt_created?: string;
+  debt_settled?: string;
   gaming_total: string;
   cafeteria_total: string;
   other_income: string;
@@ -528,4 +532,45 @@ export interface OfflineTerminal {
   is_primary: boolean;
   last_sync_at: string | null;
   created_at: string;
+}
+
+export interface InvoiceLineItem {
+  label: string;
+  qty: string;
+  unit_price: string;
+  total: string;
+}
+
+export interface InvoiceDetail extends Invoice {
+  device_name?: string | null;
+  device_type?: string | null;
+  customer_name?: string | null;
+  session_minutes?: number | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  line_items: InvoiceLineItem[];
+}
+
+export interface ProductProfitabilityRow {
+  menu_item_id: string;
+  name_ar: string;
+  name_en: string;
+  qty_sold: number;
+  revenue: string;
+  cogs: string;
+  net_profit: string;
+  margin_pct: string;
+}
+
+export interface PurchaseNeedRow {
+  inventory_item_id: string;
+  name_ar: string;
+  name_en: string;
+  unit: string;
+  consumed_qty: string;
+  current_qty: string;
+  min_threshold: string;
+  suggested_reorder_qty: string;
+  unit_cost: string;
+  estimated_cost: string;
 }
