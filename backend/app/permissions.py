@@ -37,8 +37,10 @@ def default_permissions_for_role(role: str) -> list[str]:
             "reports",
             "devices_rates",
         ]
-    if role in ("cashier", "staff"):
+    if role == "staff":
         return list(CASHIER_DEFAULT_PERMISSIONS)
+    if role == "cashier":
+        return ["dashboard_sessions", "cafeteria", "shift_management"]
     return []
 
 
