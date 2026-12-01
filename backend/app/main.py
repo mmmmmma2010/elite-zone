@@ -1,10 +1,12 @@
 """FastAPI application entrypoint, security headers, WebSocket floor hub, and static SPA server."""
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -30,10 +32,14 @@ from app.routers import (
 )
 from app.seed import seed_demo_data
 
+logger = logging.getLogger("ps_cafe_pro")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
+    if settings.COOKIE_SECURE and settings.JWT_SECRET.startswith("dev-local-secret"):
+        logger.warning("COOKIE_SECURE is true while using a default JWT_SECRET; rotate JWT_SECRET in production.")
     if settings.SEED_DEMO_DATA:
         db = SessionLocal()
         try:
@@ -60,8 +66,11 @@ def create_app() -> FastAPI:
         response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), browsing-topics=()")
         response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        if request.url.path.startswith("/assets/") and response.status_code == 200:
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
         return response
 
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
@@ -105,7 +114,7 @@ def create_app() -> FastAPI:
                 candidate = static_path / full_path
                 if full_path and candidate.is_file():
                     return FileResponse(str(candidate))
-                return FileResponse(str(static_path / "index.html"))
+                return FileResponse(str(static_path / "index.html"), headers={"Cache-Control": "no-cache"})
 
     return app
 

@@ -6,6 +6,16 @@ from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def normalize_database_url(url: str) -> str:
+    """Normalize standard postgres:// or postgresql:// URIs to SQLAlchemy's psycopg v3 dialect."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
 class Settings(BaseSettings):
     """Runtime settings for PS-Cafe-Pro backend."""
 
@@ -29,6 +39,10 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        return normalize_database_url(self.DATABASE_URL)
 
 
 @lru_cache

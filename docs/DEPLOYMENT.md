@@ -43,7 +43,7 @@ On startup, the container automatically runs `alembic upgrade head` and (if `SEE
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | Yes | `postgresql+psycopg://...` | SQLAlchemy connection URI |
+| `DATABASE_URL` | Yes | `postgresql+psycopg://...` | SQLAlchemy URI (`postgresql://` & `postgres://` auto-normalized) |
 | `JWT_SECRET` | Yes | — | Long random HMAC key (`openssl rand -hex 32`) |
 | `COOKIE_SECURE` | Prod=`true` | `false` | Set `true` behind HTTPS termination |
 | `DEFAULT_CURRENCY` | No | `EGP` | Currency code displayed on UI & receipts |
@@ -51,6 +51,33 @@ On startup, the container automatically runs `alembic upgrade head` and (if `SEE
 | `SEED_DEMO_DATA` | No | `true` | Set `false` in production after initial seed |
 | `DEFAULT_OWNER_USERNAME` | No | `owner` | Initial owner username created on seed |
 | `DEFAULT_OWNER_PASSWORD` | No | `owner123` | Initial owner password (change immediately!) |
+
+---
+
+## 3A. Free Cloud Deployment (Render Free + Neon Free PostgreSQL)
+
+For **\$0/month** cloud hosting with zero monthly database expiration:
+
+1. **Create a permanently free PostgreSQL 16 database on Neon** (`neon.tech`):
+   - Create a project (free tier: 0.5 GB storage, branches, scales to zero).
+   - Copy the pooled/direct connection string (standard `postgresql://...?sslmode=require` works directly — `normalize_database_url` upgrades it to `postgresql+psycopg://` automatically).
+2. **Deploy the web container on Render Free** (`render.com`):
+   - Push this repository to GitHub/GitLab and create a **Blueprint** from `render.yaml` (or create a **Web Service** with Runtime = `Docker`, Plan = `Free`, Health Check Path = `/api/v1/health`).
+   - Paste your Neon `DATABASE_URL` when prompted (`JWT_SECRET` is auto-generated and `COOKIE_SECURE` defaults to `"true"`).
+3. **Post-Seed Production Hardening** (immediately after the first boot finishes):
+   - Sign in as the seeded owner and change the owner password via **Settings → Change Password** (or delete/disable unused demo accounts).
+   - Set `SEED_DEMO_DATA=false` in the Render environment dashboard so future restarts skip demo seeding.
+4. *(Optional)* **Keep-Warm Pinging:** Point a free uptime monitor (such as UptimeRobot) at `HEAD /api/v1/health/live` every 5–10 minutes to reduce cold starts without keeping Neon's database compute awake unnecessarily.
+   - **Portable Alternatives:** The same `Dockerfile` runs unchanged on **Koyeb Free** (`--port $PORT`), **Railway**, **Fly.io**, or **Oracle Cloud Always Free**.
+
+### Why These Choices
+
+- **Single-container unified origin:** FastAPI serves compiled Vite static assets (`STATIC_DIR=/app/static`), REST API (`/api/v1/*`), and WebSockets (`/ws/floor`), eliminating CORS issues, cross-site cookie blocking (`SameSite=Lax`), and needing two paid/free services.
+- **Neon Free PostgreSQL over Render Free Postgres:** Render's free PostgreSQL expires after 30 days, whereas Neon's free tier does not expire and scales to zero when idle.
+- **`--workers 1` + WebSockets:** Free containers typically provide 512 MB RAM and 0.1–0.5 vCPU. One Uvicorn worker fits comfortably inside 512 MB RAM and ensures `floor_ws_manager` in-memory WebSocket broadcasts reach every connected cashier/browser without requiring a paid Redis pub/sub service.
+- **Serverless connection pool (`pool_size=5`, `max_overflow=5`, `pool_recycle=280`, `pool_pre_ping=True`):** Recycles connections before Neon's 5-minute idle scale-to-zero cutoff and recovers gracefully after cold wakes.
+- **`--proxy-headers --forwarded-allow-ips='*'` + `GZipMiddleware`:** Ensures FastAPI reads TLS headers from the PaaS reverse proxy correctly (`COOKIE_SECURE=true`) and compresses JSON/JS/CSS responses (~70% bandwidth savings).
+- **Split `/api/v1/health` and `/api/v1/health/live` (`GET` & `HEAD`):** Both accept `HEAD` so uptime monitors don't trigger `405`; `/health/live` avoids touching PostgreSQL so keep-alive pings don't burn Neon compute hours.
 
 ---
 

@@ -5,7 +5,7 @@ from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import get_settings
+from app.config import get_settings, normalize_database_url
 
 
 class Base(DeclarativeBase):
@@ -13,9 +13,17 @@ class Base(DeclarativeBase):
 
 
 def create_db_engine(database_url: str | None = None):
-    url = database_url or get_settings().DATABASE_URL
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
+    url = normalize_database_url(database_url or get_settings().DATABASE_URL)
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False}, pool_pre_ping=True, future=True)
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=5,
+        pool_recycle=280,
+        future=True,
+    )
 
 
 engine = create_db_engine()

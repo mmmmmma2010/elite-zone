@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: ps-cafe-pro
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DEFAULT_CURRENCY
+        value: "EGP"
+      - key: BILLING_ROUNDING_MINUTES
+        value: "1"
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: DEFAULT_OWNER_USERNAME
+        value: "owner"
+      - key: DEFAULT_OWNER_PASSWORD
+        value: "ChangeMe123!"
