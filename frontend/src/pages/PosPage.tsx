@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Coffee, Minus, Plus, Search, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { ApiError, apiFetch, generateIdempotencyKey } from "../api/client";
+import { AnimatedNumber } from "../components/AnimatedNumber";
 import { getT } from "../i18n/translations";
 import type { Lang, MenuCategory, MenuItem, Order, UserRole } from "../types";
 import { formatDateTime, formatMoney } from "../utils/format";
@@ -20,6 +21,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
   const [stockFilter, setStockFilter] = useState<"ALL" | "IN_STOCK" | "LOW" | "OUT_OF_STOCK">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [cartBumpKey, setCartBumpKey] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "wallet" | "card" | "instapay">("cash");
   const [orders, setOrders] = useState<Order[]>([]);
   const [voidTarget, setVoidTarget] = useState<Order | null>(null);
@@ -42,6 +44,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
 
   const addToCart = (id: string) => {
     setCart((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+    setCartBumpKey((k) => k + 1);
   };
 
   const changeQty = (id: string, delta: number) => {
@@ -54,6 +57,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
       }
       return { ...prev, [id]: next };
     });
+    setCartBumpKey((k) => k + 1);
   };
 
   const cartEntries = Object.entries(cart)
@@ -189,31 +193,42 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 stagger-grid">
             {visibleItems.map((item) => {
               const outOfStock = !item.made_to_order && item.stock_status === "OUT_OF_STOCK";
+              const inCartQty = cart[item.id] ?? 0;
               return (
                 <button
                   key={item.id}
                   disabled={outOfStock}
                   onClick={() => addToCart(item.id)}
-                  className="p-4 rounded-2xl bg-[#131a2a] hover:bg-[#1a2338] disabled:opacity-50 border border-slate-800 hover:border-cyan-500/50 text-start transition flex flex-col justify-between"
+                  className="card-interactive relative p-4 rounded-2xl bg-[#131a2a] hover:bg-[#1a2338] disabled:opacity-50 border border-slate-800 hover:border-cyan-500/50 text-start transition flex flex-col justify-between"
                 >
                   <div className="flex items-start justify-between gap-1">
                     <div className="font-bold text-white text-sm">{lang === "ar" ? item.name_ar : item.name_en}</div>
-                    {!item.made_to_order && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          item.stock_status === "OUT_OF_STOCK"
-                            ? "bg-rose-500/20 text-rose-300"
-                            : item.stock_status === "LOW"
-                              ? "bg-amber-500/20 text-amber-300"
-                              : "bg-emerald-500/15 text-emerald-300"
-                        }`}
-                      >
-                        {item.stock_qty}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1">
+                      {inCartQty > 0 && (
+                        <span
+                          key={`${item.id}-${inCartQty}`}
+                          className="animate-cart-bump px-1.5 py-0.5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-extrabold"
+                        >
+                          {inCartQty}
+                        </span>
+                      )}
+                      {!item.made_to_order && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            item.stock_status === "OUT_OF_STOCK"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : item.stock_status === "LOW"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-emerald-500/15 text-emerald-300"
+                          }`}
+                        >
+                          {item.stock_qty}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="text-cyan-300 font-extrabold text-base mt-2">
                     {formatMoney(item.price, currency, lang)}
@@ -231,6 +246,14 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
               <h3 className="font-bold text-white flex items-center gap-2">
                 <ShoppingCart className="w-4 h-4 text-cyan-400" />
                 {t("cart")}
+                {cartEntries.length > 0 && (
+                  <span
+                    key={cartBumpKey}
+                    className="animate-cart-bump px-2 py-0.5 rounded-full bg-cyan-500 text-slate-950 text-[11px] font-extrabold"
+                  >
+                    {cartEntries.reduce((sum, e) => sum + e.qty, 0)}
+                  </span>
+                )}
               </h3>
               {cartEntries.length > 0 && (
                 <button onClick={() => setCart({})} className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1">
@@ -240,7 +263,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs animate-shake">
                 {error}
               </div>
             )}
@@ -250,7 +273,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 {cartEntries.map(({ item, qty }) => (
-                  <div key={item.id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800">
+                  <div key={item.id} className="animate-row-in flex items-center justify-between p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800">
                     <div>
                       <div className="text-xs font-bold text-white">{lang === "ar" ? item.name_ar : item.name_en}</div>
                       <div className="text-[11px] text-slate-400">{formatMoney(Number(item.price) * qty, currency, lang)}</div>
@@ -259,7 +282,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
                       <button onClick={() => changeQty(item.id, -1)} className="p-1 rounded bg-slate-800 hover:bg-slate-700">
                         <Minus className="w-3 h-3" />
                       </button>
-                      <span className="text-xs font-bold w-5 text-center">{qty}</span>
+                      <span className="text-xs font-bold w-5 text-center tabular-nums">{qty}</span>
                       <button onClick={() => changeQty(item.id, 1)} className="p-1 rounded bg-slate-800 hover:bg-slate-700">
                         <Plus className="w-3 h-3" />
                       </button>
@@ -286,7 +309,9 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             </div>
             <div className="flex justify-between text-base font-extrabold">
               <span>{t("grandTotal")}:</span>
-              <span className="text-cyan-300">{formatMoney(cartTotal, currency, lang)}</span>
+              <span className="text-cyan-300">
+                <AnimatedNumber value={cartTotal} format={(n) => formatMoney(n.toFixed(2), currency, lang)} durationMs={260} />
+              </span>
             </div>
             <button
               disabled={busy || cartEntries.length === 0}

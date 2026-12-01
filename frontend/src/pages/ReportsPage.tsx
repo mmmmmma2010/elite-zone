@@ -263,24 +263,24 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
       {/* 5 KPI Cards */}
       {summary && (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/40">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 stagger-grid">
+            <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/40">
               <div className="text-[11px] uppercase text-emerald-300">{t("netProfit")}</div>
               <div className="text-xl font-extrabold text-emerald-400 mt-1">{formatMoney(summary.net_profit, currency, lang)}</div>
             </div>
-            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+            <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
               <div className="text-[11px] uppercase text-slate-400">{t("gamingRevenue")}</div>
               <div className="text-xl font-extrabold text-cyan-300 mt-1">{formatMoney(summary.gaming_revenue, currency, lang)}</div>
             </div>
-            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+            <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
               <div className="text-[11px] uppercase text-slate-400">{t("cafeteriaRevenue")}</div>
               <div className="text-xl font-extrabold text-amber-300 mt-1">{formatMoney(summary.cafeteria_revenue, currency, lang)}</div>
             </div>
-            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+            <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
               <div className="text-[11px] uppercase text-slate-400">{t("incomeLabel")}</div>
               <div className="text-xl font-extrabold text-emerald-300 mt-1">+{formatMoney(summary.other_income, currency, lang)}</div>
             </div>
-            <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+            <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
               <div className="text-[11px] uppercase text-slate-400">{t("cogs")} + {t("expenses")}</div>
               <div className="text-xl font-extrabold text-rose-400 mt-1">
                 -{formatMoney(Number(summary.cafeteria_cogs) + Number(summary.expenses_total), currency, lang)}
@@ -291,38 +291,60 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           {/* Collection by payment method */}
           <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 space-y-2.5">
             <h3 className="text-xs font-bold uppercase text-slate-400">Collection by Payment Method</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
-                <div className="text-slate-400">{t("cash")}</div>
-                <div className="text-base font-extrabold text-emerald-400 mt-0.5">
-                  {formatMoney(summary.payment_split.cash ?? "0.00", currency, lang)}
+            {(() => {
+              const cashVal = Number(summary.payment_split.cash ?? 0);
+              const cardVal = Number(summary.payment_split.card ?? 0);
+              const walletVal = Number(summary.payment_split.wallet ?? 0);
+              const instapayVal = Number(summary.payment_split.instapay ?? 0);
+              const totalCollected = Math.max(0.01, cashVal + cardVal + walletVal + instapayVal);
+              const pct = (val: number) => `${Math.min(100, Math.round((val / totalCollected) * 100))}%`;
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs stagger-grid">
+                  <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                    <div className="text-slate-400">{t("cash")}</div>
+                    <div className="text-base font-extrabold text-emerald-400 mt-0.5">
+                      {formatMoney(summary.payment_split.cash ?? "0.00", currency, lang)}
+                    </div>
+                    <div className="h-1 rounded-full bg-slate-800 overflow-hidden mt-2">
+                      <div className="h-full bg-emerald-400 transition-all duration-700 ease-out" style={{ width: pct(cashVal) }} />
+                    </div>
+                  </div>
+                  <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                    <div className="text-slate-400">{t("card")}</div>
+                    <div className="text-base font-extrabold text-white mt-0.5">
+                      {formatMoney(summary.payment_split.card ?? "0.00", currency, lang)}
+                    </div>
+                    <div className="h-1 rounded-full bg-slate-800 overflow-hidden mt-2">
+                      <div className="h-full bg-cyan-400 transition-all duration-700 ease-out" style={{ width: pct(cardVal) }} />
+                    </div>
+                  </div>
+                  <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                    <div className="text-slate-400">{t("wallet")}</div>
+                    <div className="text-base font-extrabold text-white mt-0.5">
+                      {formatMoney(summary.payment_split.wallet ?? "0.00", currency, lang)}
+                    </div>
+                    <div className="h-1 rounded-full bg-slate-800 overflow-hidden mt-2">
+                      <div className="h-full bg-indigo-400 transition-all duration-700 ease-out" style={{ width: pct(walletVal) }} />
+                    </div>
+                  </div>
+                  <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
+                    <div className="text-slate-400">{t("instapay")}</div>
+                    <div className="text-base font-extrabold text-fuchsia-300 mt-0.5">
+                      {formatMoney(summary.payment_split.instapay ?? "0.00", currency, lang)}
+                    </div>
+                    <div className="h-1 rounded-full bg-slate-800 overflow-hidden mt-2">
+                      <div className="h-full bg-fuchsia-400 transition-all duration-700 ease-out" style={{ width: pct(instapayVal) }} />
+                    </div>
+                  </div>
+                  <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-cyan-500/30">
+                    <div className="text-cyan-300">NON-CASH TOTAL</div>
+                    <div className="text-base font-extrabold text-cyan-300 mt-0.5">
+                      {formatMoney(nonCashTotal.toFixed(2), currency, lang)}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
-                <div className="text-slate-400">{t("card")}</div>
-                <div className="text-base font-extrabold text-white mt-0.5">
-                  {formatMoney(summary.payment_split.card ?? "0.00", currency, lang)}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
-                <div className="text-slate-400">{t("wallet")}</div>
-                <div className="text-base font-extrabold text-white mt-0.5">
-                  {formatMoney(summary.payment_split.wallet ?? "0.00", currency, lang)}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[#0b0f19] border border-slate-800">
-                <div className="text-slate-400">{t("instapay")}</div>
-                <div className="text-base font-extrabold text-fuchsia-300 mt-0.5">
-                  {formatMoney(summary.payment_split.instapay ?? "0.00", currency, lang)}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-[#0b0f19] border border-cyan-500/30">
-                <div className="text-cyan-300">NON-CASH TOTAL</div>
-                <div className="text-base font-extrabold text-cyan-300 mt-0.5">
-                  {formatMoney(nonCashTotal.toFixed(2), currency, lang)}
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </>
       )}

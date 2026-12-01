@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AnimatedNumber } from "../components/AnimatedNumber";
 import { CommandPalette } from "../components/CommandPalette";
 import { DeviceCard } from "../components/DeviceCard";
 import { translations } from "../i18n/translations";
@@ -151,5 +152,89 @@ describe("PS-Cafe-Pro Frontend", () => {
     fireEvent.click(screen.getByText("START OPEN"));
     expect(onQuickStartOpen).toHaveBeenCalledTimes(1);
     expect(screen.getByText("SET TIME")).toBeInTheDocument();
+  });
+
+  it("renders AnimatedNumber and live DeviceCard indicators for timed and open sessions", async () => {
+    const { rerender } = render(<AnimatedNumber value={12} format={(n) => `${Math.round(n)} units`} durationMs={0} />);
+    expect(screen.getByText("12 units")).toBeInTheDocument();
+    rerender(<AnimatedNumber value={25} format={(n) => `${Math.round(n)} units`} durationMs={0} />);
+    await waitFor(() => {
+      expect(screen.getByText("25 units")).toBeInTheDocument();
+    });
+
+    const baseSession = {
+      id: "sess-1",
+      device_id: "dev-1",
+      device_name: "PS5 - 01",
+      shift_id: "shift-1",
+      customer_id: null,
+      started_at: new Date(Date.now() - 15 * 60_000).toISOString(),
+      paused_at: null,
+      ended_at: null,
+      status: "active" as const,
+      current_mode: "single" as const,
+      gaming_total: "20.00",
+      orders_total: "0.00",
+      discount_amount: "0.00",
+      service_charge: "0.00",
+      rounding_adjustment: "0.00",
+      grand_total: "20.00",
+      discount_reason: null,
+      payment_method: null,
+      payments: [],
+      reward_redeemed: [],
+      segments: [],
+      orders: [],
+    };
+
+    const { rerender: rerenderCard } = render(
+      <DeviceCard
+        device={{
+          id: "dev-1",
+          name: "PS5 - 01",
+          device_type: "PS5",
+          rate_single: "60.00",
+          rate_multi: "80.00",
+          rate_match: "25.00",
+          supports_matches: true,
+          status: "occupied",
+          sort_order: 1,
+          qr_token: "tok-1",
+          active_session: { ...baseSession, billing_mode: "timed", planned_minutes: 60 },
+        }}
+        currency="EGP"
+        lang="en"
+        onStart={vi.fn()}
+        onManage={vi.fn()}
+        onShowQr={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("session-progress")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-live-eq")).not.toBeInTheDocument();
+
+    rerenderCard(
+      <DeviceCard
+        device={{
+          id: "dev-1",
+          name: "PS5 - 01",
+          device_type: "PS5",
+          rate_single: "60.00",
+          rate_multi: "80.00",
+          rate_match: "25.00",
+          supports_matches: true,
+          status: "occupied",
+          sort_order: 1,
+          qr_token: "tok-1",
+          active_session: { ...baseSession, billing_mode: "open", planned_minutes: null },
+        }}
+        currency="EGP"
+        lang="en"
+        onStart={vi.fn()}
+        onManage={vi.fn()}
+        onShowQr={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("session-live-eq")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-progress")).not.toBeInTheDocument();
   });
 });

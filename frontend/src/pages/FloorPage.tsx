@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Clock, LayoutGrid, QrCode, Search, UserPlus, X } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
+import { AnimatedNumber } from "../components/AnimatedNumber";
 import { DeviceCard } from "../components/DeviceCard";
 import { DeviceQrModal } from "../components/DeviceQrModal";
 import { ReceiptPrintModal } from "../components/ReceiptPrintModal";
@@ -167,7 +168,8 @@ export function FloorPage({
       {/* Live Shift Status & Command Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-[11px] font-bold tracking-wider uppercase text-emerald-400">
+          <div className="text-[11px] font-bold tracking-wider uppercase text-emerald-400 flex items-center gap-2">
+            <span className="live-dot bg-emerald-400 text-emerald-400" />
             {t("onlineLabel")} • {tenant.name}
           </div>
           <h2 className="text-xl font-extrabold text-white">{t("navFloor")}</h2>
@@ -187,7 +189,7 @@ export function FloorPage({
       </div>
 
       {floorError && (
-        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between animate-banner-slide">
           <span>{floorError}</span>
           <button onClick={() => setFloorError(null)} className="text-slate-400 hover:text-white">
             <X className="w-4 h-4" />
@@ -196,28 +198,36 @@ export function FloorPage({
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 stagger-grid">
+        <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-slate-800">
           <div className="text-xs text-slate-400">{t("totalStations")}</div>
-          <div className="text-2xl font-extrabold text-white mt-1">{devices.length}</div>
+          <div className="text-2xl font-extrabold text-white mt-1">
+            <AnimatedNumber value={devices.length} />
+          </div>
         </div>
-        <div className="p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/30">
+        <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-emerald-500/30">
           <div className="text-xs text-emerald-300">{t("available")}</div>
-          <div className="text-2xl font-extrabold text-emerald-400 mt-1">{availableCount}</div>
+          <div className="text-2xl font-extrabold text-emerald-400 mt-1">
+            <AnimatedNumber value={availableCount} />
+          </div>
         </div>
-        <div className="p-4 rounded-2xl bg-[#131a2a] border border-amber-500/30">
+        <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-amber-500/30">
           <div className="text-xs text-amber-300">{t("inSessionCount")}</div>
-          <div className="text-2xl font-extrabold text-amber-400 mt-1">{occupiedCount}</div>
+          <div className="text-2xl font-extrabold text-amber-400 mt-1">
+            <AnimatedNumber value={occupiedCount} />
+          </div>
         </div>
-        <div className="p-4 rounded-2xl bg-[#131a2a] border border-cyan-500/30">
+        <div className="kpi-card p-4 rounded-2xl bg-[#131a2a] border border-cyan-500/30">
           <div className="text-xs text-cyan-300">{t("pendingQrOrders")}</div>
-          <div className="text-2xl font-extrabold text-cyan-400 mt-1">{pendingOrders.length}</div>
+          <div className="text-2xl font-extrabold text-cyan-400 mt-1">
+            <AnimatedNumber value={pendingOrders.length} />
+          </div>
         </div>
       </div>
 
       {/* Pending QR Orders Confirmation Queue */}
       {pendingOrders.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-2.5">
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-2.5 animate-banner-slide">
           <div className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
             <QrCode className="w-4 h-4" />
             {t("pendingQrOrders")} ({pendingOrders.length})
@@ -309,7 +319,10 @@ export function FloorPage({
       </div>
 
       {/* Device Grid */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${compact ? "lg:grid-cols-4 xl:grid-cols-5 gap-3" : "lg:grid-cols-3 xl:grid-cols-4 gap-4"}`}>
+      <div
+        key={`${filterType}-${statusFilter}`}
+        className={`stagger-grid grid grid-cols-1 sm:grid-cols-2 ${compact ? "lg:grid-cols-4 xl:grid-cols-5 gap-3" : "lg:grid-cols-3 xl:grid-cols-4 gap-4"}`}
+      >
         {filtered.map((device) => (
           <DeviceCard
             key={device.id}

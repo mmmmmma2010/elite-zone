@@ -58,12 +58,17 @@ export function DeviceCard({
     isUnavailable
       ? "border-slate-700/80 opacity-70"
       : isExpired
-        ? "border-rose-500 shadow-[0_0_25px_rgba(244,63,94,0.2)] animate-pulse"
+        ? "border-rose-500 animate-urgent-glow card-interactive"
         : session?.status === "paused"
-          ? "border-slate-500"
+          ? "border-slate-500 card-interactive"
           : session
-            ? "border-amber-500/60 bg-gradient-to-b from-[#161e31] to-[#131a2a]"
-            : "border-emerald-500/40 hover:border-emerald-400";
+            ? "border-amber-500/60 bg-gradient-to-b from-[#161e31] to-[#131a2a] animate-active-aura card-interactive"
+            : "border-emerald-500/40 hover:border-emerald-400 card-interactive";
+
+  const timedProgressPct =
+    plannedSec !== null && plannedSec > 0
+      ? Math.min(100, Math.max(2, (elapsedSec / plannedSec) * 100))
+      : 0;
 
   return (
     <div className={`rounded-2xl bg-[#131a2a] border ${cardBorder} ${compact ? "p-3" : "p-4"} flex flex-col justify-between transition shadow-lg`}>
@@ -95,7 +100,7 @@ export function DeviceCard({
               <QrCode className="w-3.5 h-3.5" />
             </button>
             <span
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ${
               isUnavailable
                 ? "bg-slate-700 text-slate-300"
                 : isExpired
@@ -107,6 +112,9 @@ export function DeviceCard({
                       : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
             }`}
           >
+            {session && session.status === "active" && (
+              <span className={`live-dot ${isExpired ? "bg-white text-white" : "bg-amber-400 text-amber-400"}`} />
+            )}
             {device.status === "maintenance"
               ? t("maintenance")
               : device.status === "offline"
@@ -125,13 +133,20 @@ export function DeviceCard({
         {session ? (
           <div className="space-y-2.5 my-3 p-3 rounded-xl bg-[#0b0f19]/90 border border-slate-800">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400 flex items-center gap-1">
+              <span className="text-slate-400 flex items-center gap-1.5">
                 {session.status === "paused" ? <Pause className="w-3.5 h-3.5" /> : <Timer className="w-3.5 h-3.5 text-cyan-400" />}
                 {session.billing_mode === "match"
                   ? t("modeMatch")
                   : session.billing_mode === "timed"
                     ? t("modeTimed")
                     : t("modeOpen")}
+                {session.status === "active" && plannedSec === null && (
+                  <span data-testid="session-live-eq" className="eq-bars text-cyan-400 ms-1" aria-hidden="true">
+                    <span className="eq-bar" />
+                    <span className="eq-bar" />
+                    <span className="eq-bar" />
+                  </span>
+                )}
               </span>
               <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 font-bold">
                 {session.current_mode === "multi"
@@ -142,11 +157,22 @@ export function DeviceCard({
               </span>
             </div>
 
-            <div className="text-2xl font-mono font-extrabold tracking-wider text-center py-1 text-white">
+            <div className="text-2xl font-mono font-extrabold tracking-wider tabular-nums text-center py-1 text-white">
               {remainingSec !== null
                 ? `${remainingSec < 0 ? "-" : ""}${formatDuration(Math.abs(remainingSec))}`
                 : formatDuration(elapsedSec)}
             </div>
+
+            {plannedSec !== null && plannedSec > 0 && (
+              <div data-testid="session-progress" className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-1000 ease-linear progress-sheen ${
+                    isExpired ? "bg-rose-500" : timedProgressPct >= 80 ? "bg-amber-400" : "bg-cyan-400"
+                  }`}
+                  style={{ width: `${timedProgressPct}%` }}
+                />
+              </div>
+            )}
 
             <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800">
               <span className="text-slate-400">{t("grandTotal")}:</span>
@@ -178,7 +204,7 @@ export function DeviceCard({
       {isUnavailable ? null : session ? (
         <button
           onClick={() => onManage(device)}
-          className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition"
+          className="group w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 hover:shadow-[0_6px_18px_-6px_rgba(245,158,11,0.6)] text-slate-950 font-bold text-sm transition"
         >
           {t("manageSession")}
         </button>
@@ -188,17 +214,17 @@ export function DeviceCard({
             <button
               type="button"
               onClick={() => (onQuickStartOpen ? onQuickStartOpen(device) : onStart(device))}
-              className="py-2 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1 transition"
+              className="group py-2 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 hover:shadow-[0_6px_18px_-6px_rgba(16,185,129,0.55)] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1 transition"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current transition-transform duration-200 group-hover:scale-110" />
               {t("startOpen")}
             </button>
             <button
               type="button"
               onClick={() => (onStartTimed ? onStartTimed(device) : onStart(device))}
-              className="py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1 transition"
+              className="group py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1 transition"
             >
-              <Clock className="w-3.5 h-3.5" />
+              <Clock className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-12" />
               {t("setTime")}
             </button>
           </div>
@@ -206,9 +232,9 @@ export function DeviceCard({
             <button
               type="button"
               onClick={() => onStartWithCustomer(device)}
-              className="w-full py-1.5 px-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+              className="group w-full py-1.5 px-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
             >
-              <UserPlus className="w-3.5 h-3.5 text-cyan-400" />
+              <UserPlus className="w-3.5 h-3.5 text-cyan-400 transition-transform duration-200 group-hover:scale-110" />
               {t("startWithCustomer")}
             </button>
           )}

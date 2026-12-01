@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bell, X } from "lucide-react";
+import { Bell, Gamepad2, X } from "lucide-react";
 import { apiFetch, useFloorWebSocket } from "./api/client";
 import { CommandPalette } from "./components/CommandPalette";
 import { getVisibleNavItems, Layout, type NavTab } from "./components/Layout";
@@ -282,8 +282,18 @@ export default function App() {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#0b0f19] flex items-center justify-center text-cyan-400 font-bold">
-        PS-Cafe-Pro...
+      <div className="min-h-screen bg-[#0b0f19] relative overflow-hidden flex items-center justify-center p-6">
+        <div className="pointer-events-none absolute -top-24 -start-24 w-72 h-72 rounded-full bg-cyan-500/15 blur-3xl animate-ambient-float" />
+        <div className="pointer-events-none absolute -bottom-24 -end-24 w-80 h-80 rounded-full bg-indigo-500/15 blur-3xl animate-ambient-float-slow" />
+        <div className="relative z-10 flex flex-col items-center gap-4 animate-card-enter">
+          <div className="w-16 h-16 rounded-2xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center text-cyan-400 shadow-[0_0_30px_rgba(6,182,212,0.25)] animate-pulse">
+            <Gamepad2 className="w-9 h-9" />
+          </div>
+          <div className="text-lg font-extrabold tracking-tight text-white">PS-Cafe-Pro</div>
+          <div className="w-40 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-400 progress-sheen" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -328,8 +338,9 @@ export default function App() {
       onLogout={handleLogout}
     >
       {qrAlert && (
-        <div className="mb-4 p-3.5 rounded-2xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-100 flex items-center justify-between gap-3">
+        <div className="mb-4 p-3.5 rounded-2xl bg-cyan-500/15 border border-cyan-500/40 text-cyan-100 flex items-center justify-between gap-3 animate-banner-slide shadow-[0_8px_24px_-8px_rgba(6,182,212,0.3)]">
           <div className="flex items-center gap-2.5 text-sm">
+            <span className="live-dot bg-cyan-400 text-cyan-400" />
             <Bell className="w-5 h-5 text-cyan-400 shrink-0 animate-bounce" />
             <div>
               <span className="font-extrabold text-cyan-300 me-2">
@@ -345,72 +356,74 @@ export default function App() {
         </div>
       )}
 
-      {tab === "floor" && (
-        <FloorPage
-          devices={devices}
-          menuItems={menuItems}
-          customers={customers}
-          rewards={rewards}
-          pendingOrders={pendingOrders}
-          activeShift={activeShift}
-          tenant={tenant}
-          user={user}
-          lang={lang}
-          onRefresh={loadWorkspaceData}
-        />
-      )}
-      {tab === "pos" && (
-        <PosPage
-          categories={categories}
-          menuItems={menuItems}
-          userRole={user.role}
-          currency={tenant.currency}
-          lang={lang}
-          onOrderCompleted={loadWorkspaceData}
-        />
-      )}
-      {tab === "inventory" && (
-        <InventoryPage
-          inventory={inventory}
-          categories={categories}
-          menuItems={menuItems}
-          userRole={user.role}
-          currency={tenant.currency}
-          lang={lang}
-          onRefresh={loadWorkspaceData}
-        />
-      )}
-      {tab === "shifts" && (
-        <ShiftsExpensesPage
-          currency={tenant.currency}
-          lang={lang}
-          onOpenShiftModal={() => setShowShiftModal(true)}
-        />
-      )}
-      {tab === "finance" && <FinancePage currency={tenant.currency} lang={lang} />}
-      {tab === "customers" && (
-        <CustomersPage
-          customers={customers}
-          currency={tenant.currency}
-          lang={lang}
-          onRefresh={loadWorkspaceData}
-        />
-      )}
-      {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} />}
-      {tab === "pricing" && <PricingPage currency={tenant.currency} lang={lang} />}
-      {tab === "super_admin" && (
-        <SuperAdminPage lang={lang} onImpersonated={handleImpersonated} />
-      )}
-      {tab === "settings" && (
-        <SettingsPage
-          devices={devices}
-          menuItems={menuItems}
-          cafeName={tenant.name}
-          currency={tenant.currency}
-          lang={lang}
-          onRefresh={loadWorkspaceData}
-        />
-      )}
+      <div key={tab} className="animate-page-enter">
+        {tab === "floor" && (
+          <FloorPage
+            devices={devices}
+            menuItems={menuItems}
+            customers={customers}
+            rewards={rewards}
+            pendingOrders={pendingOrders}
+            activeShift={activeShift}
+            tenant={tenant}
+            user={user}
+            lang={lang}
+            onRefresh={loadWorkspaceData}
+          />
+        )}
+        {tab === "pos" && (
+          <PosPage
+            categories={categories}
+            menuItems={menuItems}
+            userRole={user.role}
+            currency={tenant.currency}
+            lang={lang}
+            onOrderCompleted={loadWorkspaceData}
+          />
+        )}
+        {tab === "inventory" && (
+          <InventoryPage
+            inventory={inventory}
+            categories={categories}
+            menuItems={menuItems}
+            userRole={user.role}
+            currency={tenant.currency}
+            lang={lang}
+            onRefresh={loadWorkspaceData}
+          />
+        )}
+        {tab === "shifts" && (
+          <ShiftsExpensesPage
+            currency={tenant.currency}
+            lang={lang}
+            onOpenShiftModal={() => setShowShiftModal(true)}
+          />
+        )}
+        {tab === "finance" && <FinancePage currency={tenant.currency} lang={lang} />}
+        {tab === "customers" && (
+          <CustomersPage
+            customers={customers}
+            currency={tenant.currency}
+            lang={lang}
+            onRefresh={loadWorkspaceData}
+          />
+        )}
+        {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} />}
+        {tab === "pricing" && <PricingPage currency={tenant.currency} lang={lang} />}
+        {tab === "super_admin" && (
+          <SuperAdminPage lang={lang} onImpersonated={handleImpersonated} />
+        )}
+        {tab === "settings" && (
+          <SettingsPage
+            devices={devices}
+            menuItems={menuItems}
+            cafeName={tenant.name}
+            currency={tenant.currency}
+            lang={lang}
+            onRefresh={loadWorkspaceData}
+          />
+        )}
+      </div>
 
       {showShiftModal && (
         <OpenCloseShiftModal
