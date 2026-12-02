@@ -12,7 +12,6 @@ import { GuestQrOrderPage } from "./pages/GuestQrOrderPage";
 import { InventoryPage } from "./pages/InventoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PosPage } from "./pages/PosPage";
-import { PricingPage } from "./pages/PricingPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ShiftsExpensesPage } from "./pages/ShiftsExpensesPage";
@@ -28,7 +27,6 @@ import type {
   Order,
   RewardRule,
   ShiftBrief,
-  Subscription,
   TenantInfo,
   ThemeMode,
   User,
@@ -86,7 +84,6 @@ export default function App() {
   const [tab, setTab] = useState<NavTab>("floor");
   const [showShiftModal, setShowShiftModal] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [trialDismissed, setTrialDismissed] = useState(false);
   const [connState, setConnState] = useState<"online" | "checking" | "offline">("online");
 
   const [devices, setDevices] = useState<DeviceFloor[]>([]);
@@ -96,7 +93,6 @@ export default function App() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [rewards, setRewards] = useState<RewardRule[]>([]);
   const [pendingOrders, setPendingOrders] = useState<Order[]>([]);
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
 
   useEffect(() => {
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
@@ -161,7 +157,7 @@ export default function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     try {
-      const [devs, menu, inv, custs, me, rwd, pend, subPayload] = await Promise.all([
+      const [devs, menu, inv, custs, me, rwd, pend] = await Promise.all([
         apiFetch<DeviceFloor[]>("/api/v1/devices"),
         apiFetch<{ categories: MenuCategory[]; items: MenuItem[] }>("/api/v1/menu"),
         apiFetch<InventoryItem[]>("/api/v1/inventory"),
@@ -169,9 +165,6 @@ export default function App() {
         apiFetch<AuthResponse>("/api/v1/auth/me"),
         apiFetch<RewardRule[]>("/api/v1/rewards").catch(() => []),
         apiFetch<Order[]>("/api/v1/orders?status_filter=pending").catch(() => []),
-        apiFetch<{ subscription: Subscription | null }>("/api/v1/subscriptions/current").catch(() => ({
-          subscription: null,
-        })),
       ]);
       setDevices(devs);
       setCategories(menu.categories);
@@ -183,7 +176,6 @@ export default function App() {
       setImpersonating(Boolean(me.impersonating));
       setRewards(rwd);
       setPendingOrders(pend);
-      setSubscription(subPayload?.subscription ?? null);
     } catch {
       // handled gracefully if session expired
     }
@@ -266,7 +258,6 @@ export default function App() {
       setUser(null);
       setActiveShift(null);
       setImpersonating(false);
-      setSubscription(null);
     }
   };
 
@@ -319,7 +310,6 @@ export default function App() {
       user={user}
       tenant={tenant}
       activeShift={activeShift}
-      subscription={subscription}
       impersonating={impersonating}
       connState={connState}
       lowStockCount={lowStockCount}
@@ -327,8 +317,6 @@ export default function App() {
       activeTab={tab}
       lang={lang}
       theme={theme}
-      trialDismissed={trialDismissed}
-      onDismissTrial={() => setTrialDismissed(true)}
       onExitImpersonation={handleExitImpersonation}
       onOpenCommandPalette={() => setPaletteOpen(true)}
       onSelectTab={setTab}
@@ -409,7 +397,6 @@ export default function App() {
           />
         )}
         {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} />}
-        {tab === "pricing" && <PricingPage currency={tenant.currency} lang={lang} />}
         {tab === "super_admin" && (
           <SuperAdminPage lang={lang} onImpersonated={handleImpersonated} />
         )}

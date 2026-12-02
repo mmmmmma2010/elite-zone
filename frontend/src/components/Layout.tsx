@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Clock,
   Coffee,
-  Crown,
   Gamepad2,
   Landmark,
   LogOut,
@@ -20,10 +19,9 @@ import {
   Wallet,
   Wifi,
   WifiOff,
-  X,
 } from "lucide-react";
 import { getT } from "../i18n/translations";
-import type { Lang, ShiftBrief, Subscription, TenantInfo, ThemeMode, User } from "../types";
+import type { Lang, ShiftBrief, TenantInfo, ThemeMode, User } from "../types";
 
 export type NavTab =
   | "floor"
@@ -33,7 +31,6 @@ export type NavTab =
   | "finance"
   | "customers"
   | "reports"
-  | "pricing"
   | "super_admin"
   | "settings";
 
@@ -41,7 +38,6 @@ interface LayoutProps {
   user: User;
   tenant: TenantInfo;
   activeShift: ShiftBrief | null;
-  subscription: Subscription | null;
   impersonating: boolean;
   connState: "online" | "checking" | "offline";
   lowStockCount: number;
@@ -49,8 +45,6 @@ interface LayoutProps {
   activeTab: NavTab;
   lang: Lang;
   theme?: ThemeMode;
-  trialDismissed: boolean;
-  onDismissTrial: () => void;
   onExitImpersonation: () => void;
   onOpenCommandPalette: () => void;
   onSelectTab: (tab: NavTab) => void;
@@ -92,7 +86,6 @@ export function getVisibleNavItems(
       group: "management",
       show: isAdmin || perms.has("devices_rates") || perms.has("staff") || perms.has("system_settings"),
     },
-    { id: "pricing", label: t("navPricing"), icon: Crown, group: "account", show: isAdmin || perms.has("system_settings") },
     { id: "super_admin", label: t("navSuperAdmin"), icon: Shield, group: "account", show: user.role === "super_admin" },
   ];
   return all.filter((i) => i.show).map(({ id, label, icon, group }) => ({ id, label, icon, group }));
@@ -102,7 +95,6 @@ export function Layout({
   user,
   tenant,
   activeShift,
-  subscription,
   impersonating,
   connState,
   lowStockCount,
@@ -110,8 +102,6 @@ export function Layout({
   activeTab,
   lang,
   theme = "dark",
-  trialDismissed,
-  onDismissTrial,
   onExitImpersonation,
   onOpenCommandPalette,
   onSelectTab,
@@ -197,7 +187,7 @@ export function Layout({
 
         <div className="mt-auto p-4 border-t border-slate-800 hidden lg:block space-y-3">
           <a
-            href="https://wa.me/201018536054?text=Hello%2C%20I%20need%20assistance%20with%20PS%20Cafe%20Pro."
+            href="https://wa.me/201277415135?text=Hello%2C%20I%20need%20assistance%20with%20PS%20Cafe%20Pro."
             target="_blank"
             rel="noreferrer"
             className="card-interactive flex items-center gap-2.5 p-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-300 transition"
@@ -205,7 +195,7 @@ export function Layout({
             <MessageCircle className="w-4 h-4 shrink-0" />
             <div className="text-[11px] leading-tight">
               <div className="font-bold">{t("contactSupport")}</div>
-              <div className="text-[10px] opacity-80">+20 101 853 6054</div>
+              <div className="text-[10px] opacity-80">01277415135</div>
             </div>
           </a>
           <div className="text-xs text-slate-400">
@@ -228,26 +218,6 @@ export function Layout({
               className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold"
             >
               {t("exitImpersonation")}
-            </button>
-          </div>
-        )}
-
-        {subscription?.status === "TRIAL" && !trialDismissed && (
-          <div className="bg-indigo-500/15 border-b border-indigo-500/30 px-4 py-2 flex items-center justify-between text-xs text-indigo-200 animate-banner-slide">
-            <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-amber-400" />
-              <span>
-                {t("trialBannerText")} <strong>{subscription.days_remaining ?? 7}</strong>
-              </span>
-              <button
-                onClick={() => onSelectTab("pricing")}
-                className="underline font-bold text-cyan-300 ms-2"
-              >
-                {t("navPricing")}
-              </button>
-            </div>
-            <button onClick={onDismissTrial} className="text-slate-400 hover:text-white">
-              <X className="w-4 h-4" />
             </button>
           </div>
         )}
