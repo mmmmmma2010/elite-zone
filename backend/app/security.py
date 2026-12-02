@@ -17,7 +17,7 @@ from app.models.core import User
 from app.permissions import parse_permissions_json
 from app.services.audit import api_error
 
-_ph = PasswordHasher()
+_ph = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 _failed_attempts: dict[str, list[float]] = defaultdict(list)
 
 

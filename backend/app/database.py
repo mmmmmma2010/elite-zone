@@ -13,14 +13,15 @@ class Base(DeclarativeBase):
 
 
 def create_db_engine(database_url: str | None = None):
-    url = normalize_database_url(database_url or get_settings().DATABASE_URL)
+    settings = get_settings()
+    url = normalize_database_url(database_url or settings.DATABASE_URL)
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False}, pool_pre_ping=True, future=True)
     return create_engine(
         url,
         pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=5,
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
         pool_recycle=280,
         future=True,
     )

@@ -75,9 +75,33 @@ For **\$0/month** cloud hosting with zero monthly database expiration:
 - **Single-container unified origin:** FastAPI serves compiled Vite static assets (`STATIC_DIR=/app/static`), REST API (`/api/v1/*`), and WebSockets (`/ws/floor`), eliminating CORS issues, cross-site cookie blocking (`SameSite=Lax`), and needing two paid/free services.
 - **Neon Free PostgreSQL over Render Free Postgres:** Render's free PostgreSQL expires after 30 days, whereas Neon's free tier does not expire and scales to zero when idle.
 - **`--workers 1` + WebSockets:** Free containers typically provide 512 MB RAM and 0.1–0.5 vCPU. One Uvicorn worker fits comfortably inside 512 MB RAM and ensures `floor_ws_manager` in-memory WebSocket broadcasts reach every connected cashier/browser without requiring a paid Redis pub/sub service.
-- **Serverless connection pool (`pool_size=5`, `max_overflow=5`, `pool_recycle=280`, `pool_pre_ping=True`):** Recycles connections before Neon's 5-minute idle scale-to-zero cutoff and recovers gracefully after cold wakes.
+- **Serverless connection pool (`pool_size=3`, `max_overflow=3`, `pool_recycle=280`, `pool_pre_ping=True`):** Recycles connections before Neon's 5-minute idle scale-to-zero cutoff and recovers gracefully after cold wakes.
 - **`--proxy-headers --forwarded-allow-ips='*'` + `GZipMiddleware`:** Ensures FastAPI reads TLS headers from the PaaS reverse proxy correctly (`COOKIE_SECURE=true`) and compresses JSON/JS/CSS responses (~70% bandwidth savings).
 - **Split `/api/v1/health` and `/api/v1/health/live` (`GET` & `HEAD`):** Both accept `HEAD` so uptime monitors don't trigger `405`; `/health/live` avoids touching PostgreSQL so keep-alive pings don't burn Neon compute hours.
+
+---
+
+## 3B. Back4App Containers (Free, No Credit Card) + Neon Free PostgreSQL
+
+For **\$0/month** cloud hosting with **no credit card required** on either service:
+
+1. **Create a free Neon PostgreSQL 16 database** (`neon.tech`, GitHub/email signup):
+   - Create a project and copy the PostgreSQL connection string (`postgresql://...?sslmode=require`).
+2. **Create a Back4App Containers app** (`back4app.com` → **Containers** → **Create New App**, GitHub signup):
+   - Connect your GitHub repository (`main` branch), **Root Directory**: `.`, **Port**: `8000`.
+3. **Configure Environment Variables in Back4App** (before or during deployment):
+   - `DATABASE_URL` = your Neon `postgresql://...?sslmode=require` connection string
+   - `JWT_SECRET` = a long random string (`openssl rand -hex 32`)
+   - `COOKIE_SECURE` = `true`
+   - `DEFAULT_CURRENCY` = `EGP`
+   - `BILLING_ROUNDING_MINUTES` = `1`
+   - `SEED_DEMO_DATA` = `true` *(for the first boot)*
+   - `DEFAULT_OWNER_USERNAME` = `owner`
+   - `DEFAULT_OWNER_PASSWORD` = your strong initial password
+4. **Verify & Harden:**
+   - Open `https://<your-app>.b4a.run/api/v1/health` to confirm `{"status":"ok","database":"connected"}`.
+   - Sign in at `https://<your-app>.b4a.run/` and set `SEED_DEMO_DATA=false` in Back4App once seeded.
+   - **256 MB Free-Container Tuning:** `Dockerfile` sets `MALLOC_ARENA_MAX=2`, `--workers 1 --timeout-keep-alive 30`, and `NODE_OPTIONS="--max-old-space-size=384"`; `backend/requirements.txt` excludes dev/test packages (`httpx`, `pytest`, `ruff` live in `requirements-dev.txt`); Argon2id uses OWASP's 19 MiB profile (`memory_cost=19456`, `parallelism=1`) with a 3-connection serverless pool (`DB_POOL_SIZE=3`).
 
 ---
 

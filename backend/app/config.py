@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     SEED_DEMO_DATA: bool = True
     DEFAULT_OWNER_USERNAME: str = "owner"
     DEFAULT_OWNER_PASSWORD: str = "owner123"
+    DB_POOL_SIZE: int = 3
+    DB_MAX_OVERFLOW: int = 3
 
     @property
     def cors_origins_list(self) -> List[str]:
