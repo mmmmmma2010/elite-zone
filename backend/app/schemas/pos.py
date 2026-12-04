@@ -118,7 +118,8 @@ class InventoryItemUpdate(BaseModel):
 
 class InventoryAdjustRequest(BaseModel):
     movement_type: Literal["purchase", "adjustment"]
-    qty_delta: Decimal
+    qty_delta: Decimal | None = None
+    actual_qty: Decimal | None = Field(default=None, ge=0)
     new_unit_cost: Decimal | None = Field(default=None, ge=0)
     reason: str = Field(min_length=2, max_length=500)
 

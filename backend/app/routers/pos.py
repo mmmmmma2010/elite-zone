@@ -52,9 +52,11 @@ from app.services.billing import compute_settlement_totals, generate_invoice_num
 from app.services.inventory import (
     compute_menu_item_cogs,
     deduct_inventory_for_order,
-    restore_inventory_for_void,
+    sync_inventory_from_packaged_menu,
+    sync_packaged_menu_from_inventory,
 )
 from app.services.shifts import require_open_shift
+from app.services.voids import cancel_invoice_effects, void_order_and_restore_stock
 
 router = APIRouter(prefix="/api/v1", tags=["pos"])
 
@@ -277,7 +279,7 @@ def create_menu_item(
 
 
 @router.patch("/menu/{item_id}", response_model=MenuItemOut)
-def update_menu_item(
+async def update_menu_item(
     item_id: str,
     payload: MenuItemUpdate,
     user: User = Depends(require_permission("inventory")),
@@ -314,6 +316,16 @@ def update_menu_item(
                 )
             )
 
+    synced_inv = False
+    if payload.stock_qty is not None and not item.made_to_order:
+        synced_inv = sync_inventory_from_packaged_menu(
+            db,
+            tenant_id=tid,
+            actor_id=user.id,
+            item=item,
+            reason="Product stock adjustment",
+        )
+
     write_audit_log(
         db,
         tenant_id=tid,
@@ -324,6 +336,8 @@ def update_menu_item(
         payload={"price": str(item.price), "is_active": item.is_active},
     )
     db.commit()
+    if synced_inv:
+        await floor_ws_manager.broadcast("device_updated", payload={"menu_stock_updated": item.id})
 
     loaded = db.scalar(
         select(MenuItem)
@@ -418,11 +432,23 @@ async def adjust_inventory(
     if not inv:
         raise api_error(404, "INVENTORY_ITEM_NOT_FOUND", "خامة المخزون غير موجودة", "Inventory item not found")
 
-    if payload.movement_type == "purchase" and payload.qty_delta <= Decimal("0.00"):
-        raise api_error(422, "POSITIVE_QTY_REQUIRED", "كمية الشراء يجب أن تكون موجبة", "Purchase quantity must be positive")
+    if payload.movement_type == "adjustment" and payload.actual_qty is not None:
+        target_qty = quantize_money(payload.actual_qty)
+        delta = quantize_money(target_qty - Decimal(inv.current_qty))
+        inv.current_qty = target_qty
+    else:
+        if payload.qty_delta is None:
+            raise api_error(422, "QTY_REQUIRED", "يجب إدخال الكمية", "Quantity is required")
+        if payload.movement_type == "purchase" and payload.qty_delta <= Decimal("0.00"):
+            raise api_error(422, "POSITIVE_QTY_REQUIRED", "كمية الشراء يجب أن تكون موجبة", "Purchase quantity must be positive")
+        delta = quantize_money(payload.qty_delta)
+        new_qty = quantize_money(Decimal(inv.current_qty) + delta)
+        if new_qty < Decimal("0.00"):
+            raise api_error(422, "NEGATIVE_STOCK", "لا يمكن أن يكون رصيد المخزون أقل من صفر", "Inventory quantity cannot be negative")
+        inv.current_qty = new_qty
 
-    delta = quantize_money(payload.qty_delta)
-    inv.current_qty = quantize_money(Decimal(inv.current_qty) + delta)
+    sync_packaged_menu_from_inventory(db, tenant_id=tid, inv=inv)
+
     if payload.new_unit_cost is not None:
         inv.unit_cost = quantize_money(payload.new_unit_cost)
 
@@ -519,6 +545,7 @@ def list_orders(
     session_id: str | None = Query(default=None),
     order_type: str | None = Query(default=None),
     status: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, description="Alias of `status` (kept for older clients)"),
     limit: int = Query(default=50, ge=1, le=200),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -537,8 +564,9 @@ def list_orders(
         stmt = stmt.where(Order.session_id == session_id)
     if order_type:
         stmt = stmt.where(Order.order_type == order_type)
-    if status:
-        stmt = stmt.where(Order.status == status)
+    wanted_status = (status or status_filter or "").strip()
+    if wanted_status:
+        stmt = stmt.where(Order.status == wanted_status)
     rows = db.scalars(stmt).all()
 
     inv_by_order = {
@@ -669,6 +697,15 @@ async def create_order(
         settings = get_or_create_settings(db, tenant)
         if payload.discount_value > Decimal("0.00") and (not settings.discount_enabled or not user_has_permission(user, "apply_discounts")):
             raise api_error(403, "DISCOUNT_FORBIDDEN", "الخصم غير متاح", "Discounts are not permitted")
+        if payload.discount_type == "PERCENTAGE" and payload.discount_value > Decimal("100.00"):
+            raise api_error(422, "DISCOUNT_EXCEEDS_MAX", "نسبة الخصم لا يمكن أن تتجاوز 100%", "Percentage discount cannot exceed 100%")
+        if payload.discount_type == "FIXED" and payload.discount_value > order.total_amount:
+            raise api_error(
+                422,
+                "DISCOUNT_EXCEEDS_SUBTOTAL",
+                f"الخصم ({payload.discount_value}) لا يمكن أن يتجاوز إجمالي الطلب ({order.total_amount})",
+                f"Discount ({payload.discount_value}) cannot exceed order subtotal ({order.total_amount})",
+            )
 
         settlement = compute_settlement_totals(
             subtotal_before_discount=order.total_amount,
@@ -875,14 +912,21 @@ async def void_order(
         if sess and sess.status == "closed":
             raise api_error(409, "SESSION_CLOSED", "لا يمكن إلغاء طلب بعد إغلاق الفاتورة", "Cannot void an order of a closed session")
 
-    was_confirmed = order.status == "confirmed"
-    order.status = "voided"
-    order.void_reason = payload.reason.strip()
-    order.voided_by = user.id
-    order.voided_at = datetime.now(timezone.utc)
+    reason = payload.reason.strip()
+    void_order_and_restore_stock(db, tenant_id=tid, actor_id=user.id, order=order, reason=reason)
 
-    if was_confirmed:
-        restore_inventory_for_void(db, tenant_id=tid, actor_id=user.id, order=order)
+    # A takeaway order has its own CAFETERIA invoice: cancel it too so revenue, payments,
+    # shift cash and treasury all drop the voided sale (and refund any customer credit).
+    cancelled_invoice: str | None = None
+    linked_invoice = db.scalar(
+        select(Invoice)
+        .options(selectinload(Invoice.payments))
+        .where(Invoice.tenant_id == tid, Invoice.order_id == order.id, Invoice.status == "COMPLETED")
+        .with_for_update()
+    )
+    if linked_invoice:
+        cancel_invoice_effects(db, tenant_id=tid, actor_id=user.id, invoice=linked_invoice, reason=reason)
+        cancelled_invoice = linked_invoice.invoice_number
     write_audit_log(
         db,
         tenant_id=tid,
@@ -891,7 +935,7 @@ async def void_order(
         entity_type="order",
         entity_id=order.id,
         reason=order.void_reason,
-        payload={"total_amount": str(order.total_amount)},
+        payload={"total_amount": str(order.total_amount), "cancelled_invoice": cancelled_invoice},
     )
     db.commit()
 

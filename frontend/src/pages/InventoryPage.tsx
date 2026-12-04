@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertTriangle, ArrowLeftRight, Package, Plus, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Loader2, Package, Plus, Search } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { InventoryItem, Lang, MenuCategory, MenuItem, StockMovement, UserRole } from "../types";
@@ -12,7 +12,7 @@ interface InventoryPageProps {
   userRole: UserRole;
   currency: string;
   lang: Lang;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
 }
 
 interface StockShortagesResponse {
@@ -42,8 +42,11 @@ export function InventoryPage({
 
   const [adjustItem, setAdjustItem] = useState<InventoryItem | null>(null);
   const [moveType, setMoveType] = useState<"purchase" | "adjustment">("purchase");
-  const [qtyDelta, setQtyDelta] = useState("10");
+  const [qtyInput, setQtyInput] = useState("10");
   const [reason, setReason] = useState("");
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [adjustBusy, setAdjustBusy] = useState(false);
+  const [restockBusyId, setRestockBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [catNameAr, setCatNameAr] = useState("");
@@ -78,39 +81,79 @@ export function InventoryPage({
     }
   }, [subTab, loadAux]);
 
+  const openAdjustModal = (inv: InventoryItem) => {
+    setAdjustItem(inv);
+    setMoveType("purchase");
+    setQtyInput("10");
+    setReason("");
+    setAdjustError(null);
+  };
+
   const handleAdjust = async (e: FormEvent) => {
     e.preventDefault();
     if (!adjustItem) return;
-    setError(null);
+    const num = Number(qtyInput);
+    if (moveType === "adjustment") {
+      if (qtyInput.trim() === "" || !Number.isFinite(num) || num < 0) {
+        setAdjustError(
+          lang === "ar"
+            ? "يرجى إدخال العدد الفعلي الصحيح (0 أو أكثر)"
+            : "Please enter a valid actual count (0 or more)",
+        );
+        return;
+      }
+    } else if (!qtyInput.trim() || !Number.isFinite(num) || num <= 0) {
+      setAdjustError(
+        lang === "ar"
+          ? "كمية الشراء يجب أن تكون أكبر من صفر"
+          : "Purchase quantity must be greater than 0",
+      );
+      return;
+    }
+    if (reason.trim().length < 2) {
+      setAdjustError(
+        lang === "ar"
+          ? "يرجى كتابة سبب العملية (حرفين على الأقل)"
+          : "Please enter a reason (at least 2 characters)",
+      );
+      return;
+    }
+    setAdjustError(null);
+    setAdjustBusy(true);
     try {
+      const body =
+        moveType === "adjustment"
+          ? { movement_type: "adjustment", actual_qty: num.toFixed(2), reason: reason.trim() }
+          : { movement_type: "purchase", qty_delta: num.toFixed(2), reason: reason.trim() };
       await apiFetch(`/api/v1/inventory/${adjustItem.id}/adjust`, {
         method: "POST",
-        body: JSON.stringify({
-          movement_type: moveType,
-          qty_delta: qtyDelta,
-          reason,
-        }),
+        body: JSON.stringify(body),
       });
       setAdjustItem(null);
       setReason("");
-      onRefresh();
+      await Promise.all([Promise.resolve(onRefresh()), loadAux()]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+      setAdjustError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    } finally {
+      setAdjustBusy(false);
     }
   };
 
   const handleAddCategory = async (e: FormEvent) => {
     e.preventDefault();
-    if (!catNameAr.trim()) return;
+    if (!catNameAr.trim()) {
+      setError(lang === "ar" ? "يرجى إدخال اسم القسم" : "Please enter category name");
+      return;
+    }
     setError(null);
     try {
       await apiFetch("/api/v1/categories", {
         method: "POST",
-        body: JSON.stringify({ name_ar: catNameAr, name_en: catNameEn || catNameAr }),
+        body: JSON.stringify({ name_ar: catNameAr.trim(), name_en: (catNameEn || catNameAr).trim() }),
       });
       setCatNameAr("");
       setCatNameEn("");
-      onRefresh();
+      await onRefresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
@@ -118,15 +161,24 @@ export function InventoryPage({
 
   const handleAddMenu = async (e: FormEvent) => {
     e.preventDefault();
+    if (!newNameAr.trim()) {
+      setError(lang === "ar" ? "يرجى إدخال اسم الصنف" : "Please enter item name");
+      return;
+    }
+    const priceNum = Number(newPrice);
+    if (!newPrice.trim() || !Number.isFinite(priceNum) || priceNum < 0) {
+      setError(lang === "ar" ? "يرجى إدخال سعر صحيح" : "Please enter a valid price");
+      return;
+    }
     setError(null);
     try {
       await apiFetch("/api/v1/menu", {
         method: "POST",
         body: JSON.stringify({
           category_id: newCatId || categories[0]?.id,
-          name_ar: newNameAr,
-          name_en: newNameEn || newNameAr,
-          price: newPrice,
+          name_ar: newNameAr.trim(),
+          name_en: (newNameEn || newNameAr).trim(),
+          price: priceNum.toFixed(2),
           made_to_order: madeToOrder,
           stock_qty: madeToOrder ? 0 : Number(newStockQty) || 0,
           min_stock_threshold: madeToOrder ? 0 : Number(newMinStock) || 0,
@@ -135,7 +187,7 @@ export function InventoryPage({
       });
       setNewNameAr("");
       setNewNameEn("");
-      onRefresh();
+      await onRefresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
     }
@@ -143,16 +195,26 @@ export function InventoryPage({
 
   const handleRestockProduct = async (item: MenuItem, delta: number) => {
     setError(null);
+    setRestockBusyId(item.id);
     try {
       await apiFetch(`/api/v1/menu/${item.id}`, {
         method: "PATCH",
         body: JSON.stringify({ stock_qty: Math.max(0, item.stock_qty + delta) }),
       });
-      onRefresh();
-      await loadAux();
+      await Promise.all([Promise.resolve(onRefresh()), loadAux()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    } finally {
+      setRestockBusyId(null);
     }
+  };
+
+  const formatMovementType = (mvType: string) => {
+    if (mvType === "purchase") return t("movePurchase");
+    if (mvType === "sale" || mvType === "sale_deduction") return t("moveSale");
+    if (mvType === "void_restore") return t("moveVoidRestore");
+    if (mvType === "adjustment") return t("moveAdjustment");
+    return mvType;
   };
 
   const availableProductsCount = menuItems.filter((m) => m.made_to_order || m.stock_status === "IN_STOCK").length;
@@ -213,12 +275,12 @@ export function InventoryPage({
           <table className="w-full text-sm text-start">
             <thead className="text-xs text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="py-2 text-start">Item</th>
-                <th className="py-2 text-start">Qty</th>
-                <th className="py-2 text-start">Min</th>
-                <th className="py-2 text-start">Unit Cost</th>
-                <th className="py-2 text-start">Status</th>
-                {canEdit && <th className="py-2 text-end">Action</th>}
+                <th className="py-2 text-start">{t("colItem")}</th>
+                <th className="py-2 text-start">{t("colQty")}</th>
+                <th className="py-2 text-start">{t("colMin")}</th>
+                <th className="py-2 text-start">{t("colUnitCost")}</th>
+                <th className="py-2 text-start">{t("colStatus")}</th>
+                {canEdit && <th className="py-2 text-end">{t("colAction")}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
@@ -239,13 +301,13 @@ export function InventoryPage({
                         {t("lowStockAlert")}
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-bold">OK</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-bold">{t("statusOk")}</span>
                     )}
                   </td>
                   {canEdit && (
                     <td className="py-3 text-end">
                       <button
-                        onClick={() => setAdjustItem(inv)}
+                        onClick={() => openAdjustModal(inv)}
                         className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300"
                       >
                         {t("purchaseRestock")}
@@ -265,10 +327,10 @@ export function InventoryPage({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             {(
               [
-                ["ALL", `TOTAL PRODUCTS`, menuItems.length, "border-slate-800 text-white"],
-                ["IN_STOCK", `AVAILABLE NOW`, availableProductsCount, "border-emerald-500/30 text-emerald-400"],
-                ["LOW", `LOW STOCK`, lowProductsCount, "border-amber-500/30 text-amber-300"],
-                ["OUT_OF_STOCK", `OUT OF STOCK`, outProductsCount, "border-rose-500/30 text-rose-400"],
+                ["ALL", t("totalProducts"), menuItems.length, "border-slate-800 text-white"],
+                ["IN_STOCK", t("availableNow"), availableProductsCount, "border-emerald-500/30 text-emerald-400"],
+                ["LOW", t("lowStockAlert"), lowProductsCount, "border-amber-500/30 text-amber-300"],
+                ["OUT_OF_STOCK", t("statusOutOfStock"), outProductsCount, "border-rose-500/30 text-rose-400"],
               ] as const
             ).map(([statusKey, title, count, cls]) => (
               <button
@@ -311,10 +373,9 @@ export function InventoryPage({
 
           {canEdit && (
             <>
-              <form onSubmit={handleAddCategory} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-2 items-end">
+              <form noValidate onSubmit={handleAddCategory} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 flex flex-wrap gap-2 items-end">
                 <div className="text-xs font-bold text-slate-300 self-center me-2">{t("category")}:</div>
                 <input
-                  required
                   placeholder="اسم القسم (عربي)"
                   value={catNameAr}
                   onChange={(e) => setCatNameAr(e.target.value)}
@@ -332,9 +393,8 @@ export function InventoryPage({
                 </button>
               </form>
 
-              <form onSubmit={handleAddMenu} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
+              <form noValidate onSubmit={handleAddMenu} className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
                 <input
-                  required
                   placeholder="اسم الصنف (عربي)"
                   value={newNameAr}
                   onChange={(e) => setNewNameAr(e.target.value)}
@@ -360,7 +420,6 @@ export function InventoryPage({
                 <input
                   type="number"
                   step="0.01"
-                  required
                   value={newPrice}
                   onChange={(e) => setNewPrice(e.target.value)}
                   className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-xs"
@@ -436,7 +495,7 @@ export function InventoryPage({
                       </span>
                       {!m.made_to_order && m.stock_status !== "IN_STOCK" && (
                         <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                          {m.stock_status}
+                          {m.stock_status === "OUT_OF_STOCK" ? t("statusOutOfStock") : t("statusLow")}
                         </span>
                       )}
                     </div>
@@ -461,10 +520,12 @@ export function InventoryPage({
                   <div className="pt-2 flex gap-2">
                     <button
                       type="button"
+                      disabled={restockBusyId === m.id}
                       onClick={() => handleRestockProduct(m, 10)}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300"
+                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold text-cyan-300 inline-flex items-center gap-1"
                     >
-                      +10 Stock
+                      {restockBusyId === m.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                      {t("addStock10")}
                     </button>
                   </div>
                 )}
@@ -486,13 +547,16 @@ export function InventoryPage({
                 <div key={p.id} className="flex justify-between items-center p-2.5 rounded-xl bg-[#0b0f19] border border-slate-800">
                   <div>
                     <div className="font-bold text-white">{lang === "ar" ? p.name_ar : p.name_en}</div>
-                    <div className="text-slate-400">Stock: {p.stock_qty} / Min: {p.min_stock_threshold}</div>
+                    <div className="text-slate-400">
+                      {t("inStockLabel")}: {p.stock_qty} / {t("colMin")}: {p.min_stock_threshold}
+                    </div>
                   </div>
                   {canEdit && (
                     <button
                       type="button"
+                      disabled={restockBusyId === p.id}
                       onClick={() => handleRestockProduct(p, 12)}
-                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 font-bold"
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 disabled:opacity-50 text-cyan-300 font-bold"
                     >
                       +12
                     </button>
@@ -520,7 +584,7 @@ export function InventoryPage({
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => setAdjustItem(rm)}
+                      onClick={() => openAdjustModal(rm)}
                       className="px-2.5 py-1 rounded-lg bg-slate-800 text-cyan-300 font-bold"
                     >
                       {t("purchaseRestock")}
@@ -545,18 +609,18 @@ export function InventoryPage({
           <table className="w-full text-xs text-start">
             <thead className="text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="py-2 text-start">Item</th>
-                <th className="py-2 text-start">Type</th>
-                <th className="py-2 text-start">Delta</th>
-                <th className="py-2 text-start">Reason</th>
-                <th className="py-2 text-start">Time</th>
+                <th className="py-2 text-start">{t("colItem")}</th>
+                <th className="py-2 text-start">{t("colType")}</th>
+                <th className="py-2 text-start">{t("colDelta")}</th>
+                <th className="py-2 text-start">{t("colReason")}</th>
+                <th className="py-2 text-start">{t("colTime")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {movements.map((mv) => (
                 <tr key={mv.id}>
                   <td className="py-2.5 font-semibold text-white">{mv.item_name}</td>
-                  <td className="py-2.5 text-cyan-300 font-mono">{mv.movement_type}</td>
+                  <td className="py-2.5 text-cyan-300 font-mono">{formatMovementType(mv.movement_type)}</td>
                   <td className={`py-2.5 font-mono font-bold ${Number(mv.qty_delta) < 0 ? "text-rose-400" : "text-emerald-400"}`}>
                     {mv.qty_delta}
                   </td>
@@ -571,12 +635,26 @@ export function InventoryPage({
 
       {adjustItem && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleAdjust} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
-            <h3 className="font-bold text-white">{lang === "ar" ? adjustItem.name_ar : adjustItem.name_en}</h3>
+          <form noValidate onSubmit={handleAdjust} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-white">{lang === "ar" ? adjustItem.name_ar : adjustItem.name_en}</h3>
+              <span className="text-xs font-mono text-slate-400">
+                {t("currentQtyLabel")}: {adjustItem.current_qty} {adjustItem.unit}
+              </span>
+            </div>
+            {adjustError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {adjustError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setMoveType("purchase")}
+                onClick={() => {
+                  setMoveType("purchase");
+                  setQtyInput("10");
+                  setAdjustError(null);
+                }}
                 className={`py-2 rounded-xl text-xs font-bold border ${
                   moveType === "purchase" ? "bg-cyan-500 text-slate-950 border-cyan-400" : "bg-[#0b0f19] border-slate-700"
                 }`}
@@ -585,7 +663,11 @@ export function InventoryPage({
               </button>
               <button
                 type="button"
-                onClick={() => setMoveType("adjustment")}
+                onClick={() => {
+                  setMoveType("adjustment");
+                  setQtyInput(String(adjustItem.current_qty));
+                  setAdjustError(null);
+                }}
                 className={`py-2 rounded-xl text-xs font-bold border ${
                   moveType === "adjustment" ? "bg-amber-500 text-slate-950 border-amber-400" : "bg-[#0b0f19] border-slate-700"
                 }`}
@@ -593,27 +675,58 @@ export function InventoryPage({
                 {t("stockAdjustment")}
               </button>
             </div>
-            <input
-              type="number"
-              step="0.01"
-              required
-              value={qtyDelta}
-              onChange={(e) => setQtyDelta(e.target.value)}
-              className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
-            />
+            <div className="space-y-1">
+              <label className="block text-xs text-slate-400">
+                {moveType === "adjustment" ? t("actualCountLabel") : t("addQtyLabel")} ({adjustItem.unit})
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={moveType === "adjustment" ? "0" : "0.01"}
+                value={qtyInput}
+                onChange={(e) => {
+                  setQtyInput(e.target.value);
+                  if (adjustError) setAdjustError(null);
+                }}
+                className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
+              />
+              {moveType === "adjustment" && qtyInput.trim() !== "" && Number.isFinite(Number(qtyInput)) && (
+                <div className="text-[11px] text-slate-400">
+                  {t("differenceLabel")}:{" "}
+                  <span className="font-mono font-bold text-cyan-300">
+                    {(Number(qtyInput) - Number(adjustItem.current_qty)) >= 0 ? "+" : ""}
+                    {(Number(qtyInput) - Number(adjustItem.current_qty)).toFixed(2)} {adjustItem.unit}
+                  </span>
+                </div>
+              )}
+            </div>
             <input
               type="text"
-              required
               placeholder={t("notes")}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (adjustError) setAdjustError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setAdjustItem(null)} className="flex-1 py-2 rounded-xl bg-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdjustItem(null);
+                  setAdjustError(null);
+                }}
+                className="flex-1 py-2 rounded-xl bg-slate-800"
+              >
                 {t("cancel")}
               </button>
-              <button type="submit" className="flex-1 py-2 rounded-xl bg-cyan-500 text-slate-950 font-bold">
+              <button
+                type="submit"
+                disabled={adjustBusy}
+                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                {adjustBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t("confirm")}
               </button>
             </div>
