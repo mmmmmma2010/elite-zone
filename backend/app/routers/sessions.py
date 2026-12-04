@@ -649,6 +649,17 @@ async def checkout_session(
 
     base_totals = calculate_session_totals(session, as_of=now, rounding_minutes=rounding)
     subtotal_before = base_totals["gaming_total"] + base_totals["orders_total"]
+    if discount_val < Decimal("0.00"):
+        raise api_error(422, "INVALID_DISCOUNT", "قيمة الخصم لا يمكن أن تكون سالبة", "Discount cannot be negative")
+    if discount_type == "PERCENTAGE" and discount_val > Decimal("100.00"):
+        raise api_error(422, "DISCOUNT_EXCEEDS_MAX", "نسبة الخصم لا يمكن أن تتجاوز 100%", "Percentage discount cannot exceed 100%")
+    if discount_type == "FIXED" and discount_val > subtotal_before:
+        raise api_error(
+            422,
+            "DISCOUNT_EXCEEDS_SUBTOTAL",
+            f"الخصم ({discount_val}) لا يمكن أن يتجاوز إجمالي الفاتورة ({subtotal_before})",
+            f"Discount ({discount_val}) cannot exceed bill subtotal ({subtotal_before})",
+        )
     settlement = compute_settlement_totals(
         subtotal_before_discount=subtotal_before,
         settings=settings,

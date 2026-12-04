@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRightLeft, Clock, Coffee, Gift, Pause, Play, Plus, RefreshCw, UserPlus, X } from "lucide-react";
+import { ArrowRightLeft, Clock, Coffee, Gift, Loader2, Pause, Play, Plus, RefreshCw, UserPlus, X } from "lucide-react";
 import { ApiError, apiFetch, generateIdempotencyKey } from "../api/client";
 import { getT } from "../i18n/translations";
 import type {
@@ -25,7 +25,7 @@ interface SessionDetailModalProps {
   tenant: TenantInfo;
   lang: Lang;
   onClose: () => void;
-  onUpdated: () => void;
+  onUpdated: () => void | Promise<void>;
   onCheckedOut: (receipt: SessionDetail) => void;
 }
 
@@ -78,7 +78,7 @@ export function SessionDetailModal({
     setError(null);
     try {
       await fn();
-      onUpdated();
+      await onUpdated();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Action failed");
     } finally {
@@ -103,6 +103,28 @@ export function SessionDetailModal({
   const splitRemaining = Math.max(0, Number((estimatedTotal - splitSum).toFixed(2)));
 
   const handleCheckout = async () => {
+    const rawDisc = Number(discountValue || 0);
+    if (!Number.isFinite(rawDisc) || rawDisc < 0) {
+      setError(lang === "ar" ? "قيمة الخصم لا يمكن أن تكون سالبة" : "Discount cannot be negative");
+      return;
+    }
+    if (discountType === "PERCENTAGE" && rawDisc > 100) {
+      setError(lang === "ar" ? "نسبة الخصم لا يمكن أن تتجاوز 100%" : "Percentage discount cannot exceed 100%");
+      return;
+    }
+    if (discountType === "FIXED" && rawDisc > subtotal) {
+      setError(
+        lang === "ar"
+          ? `الخصم لا يمكن أن يتجاوز إجمالي الفاتورة (${formatMoney(subtotal, currency, lang)})`
+          : `Discount cannot exceed bill subtotal (${formatMoney(subtotal, currency, lang)})`,
+      );
+      return;
+    }
+    if (rawDisc > 0 && !discountReason.trim()) {
+      setError(lang === "ar" ? "يجب كتابة سبب الخصم" : "Discount reason is required");
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
@@ -480,30 +502,48 @@ export function SessionDetailModal({
 
           <div className="flex flex-wrap gap-3 items-center">
             {canDiscount && (
-              <div className="flex-1 flex flex-wrap gap-2">
-                <select
-                  value={discountType}
-                  onChange={(e) => setDiscountType(e.target.value as "FIXED" | "PERCENTAGE")}
-                  className="bg-[#131a2a] border border-slate-700 rounded-xl px-2 py-1.5 text-xs"
-                >
-                  <option value="FIXED">{t("discount")} ({currency})</option>
-                  <option value="PERCENTAGE">{t("discount")} (%)</option>
-                </select>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  className="w-24 bg-[#131a2a] border border-slate-700 rounded-xl px-3 py-1.5 text-xs"
-                />
-                <input
-                  type="text"
-                  placeholder={t("discountReason")}
-                  value={discountReason}
-                  onChange={(e) => setDiscountReason(e.target.value)}
-                  className="flex-1 min-w-[140px] bg-[#131a2a] border border-slate-700 rounded-xl px-3 py-1.5 text-xs"
-                />
+              <div className="flex-1 space-y-1">
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    value={discountType}
+                    onChange={(e) => setDiscountType(e.target.value as "FIXED" | "PERCENTAGE")}
+                    className="bg-[#131a2a] border border-slate-700 rounded-xl px-2 py-1.5 text-xs"
+                  >
+                    <option value="FIXED">{t("discount")} ({currency})</option>
+                    <option value="PERCENTAGE">{t("discount")} (%)</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max={discountType === "PERCENTAGE" ? 100 : Number(subtotal.toFixed(2))}
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    className="w-24 bg-[#131a2a] border border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder={t("discountReason")}
+                    value={discountReason}
+                    onChange={(e) => setDiscountReason(e.target.value)}
+                    className="flex-1 min-w-[140px] bg-[#131a2a] border border-slate-700 rounded-xl px-3 py-1.5 text-xs"
+                  />
+                </div>
+                {(discNum < 0 || (discountType === "PERCENTAGE" ? discNum > 100 : discNum > subtotal)) && (
+                  <div className="text-[11px] text-rose-400">
+                    {discNum < 0
+                      ? lang === "ar"
+                        ? "قيمة الخصم لا يمكن أن تكون سالبة"
+                        : "Discount cannot be negative"
+                      : discountType === "PERCENTAGE"
+                        ? lang === "ar"
+                          ? "الحد الأقصى للخصم 100%"
+                          : "Max discount is 100%"
+                        : lang === "ar"
+                          ? `الحد الأقصى للخصم ${formatMoney(subtotal, currency, lang)}`
+                          : `Max discount is ${formatMoney(subtotal, currency, lang)}`}
+                  </div>
+                )}
               </div>
             )}
 
@@ -531,9 +571,10 @@ export function SessionDetailModal({
             <button
               disabled={busy}
               onClick={handleCheckout}
-              className="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-sm transition"
+              className="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-extrabold text-sm transition inline-flex items-center gap-2"
             >
-              {busy ? "..." : t("checkout")}
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              {t("checkout")}
             </button>
           </div>
         </div>
