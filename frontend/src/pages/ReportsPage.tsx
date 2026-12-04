@@ -6,6 +6,7 @@ import {
   Eye,
   FileSpreadsheet,
   Gamepad2,
+  Loader2,
   Package,
   Printer,
   ReceiptText,
@@ -33,13 +34,14 @@ import { formatDateTime, formatMoney } from "../utils/format";
 interface ReportsPageProps {
   currency: string;
   lang: Lang;
+  onRefresh?: () => void | Promise<void>;
 }
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function ReportsPage({ currency, lang }: ReportsPageProps) {
+export function ReportsPage({ currency, lang, onRefresh }: ReportsPageProps) {
   const t = getT(lang);
   const [fromDate, setFromDate] = useState(todayIso);
   const [toDate, setToDate] = useState(todayIso);
@@ -58,6 +60,8 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
   const [viewInvoice, setViewInvoice] = useState<InvoiceDetail | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
   const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [selectedDevUtil, setSelectedDevUtil] = useState<DeviceUtilization | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,18 +124,31 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
   };
 
   const handleCancelInvoice = async () => {
-    if (!cancelTarget || !cancelReason.trim()) return;
+    if (!cancelTarget) return;
+    if (cancelReason.trim().length < 2) {
+      setCancelError(
+        lang === "ar"
+          ? "يرجى كتابة سبب الإلغاء (حرفين على الأقل)"
+          : "Please enter a cancellation reason (at least 2 characters)",
+      );
+      return;
+    }
+    setCancelError(null);
     setError(null);
+    setCancelBusy(true);
     try {
       await apiFetch(`/api/v1/invoices/${cancelTarget.id}/cancel`, {
         method: "POST",
-        body: JSON.stringify({ reason: cancelReason }),
+        body: JSON.stringify({ reason: cancelReason.trim() }),
       });
       setCancelTarget(null);
       setCancelReason("");
       await loadAll();
+      await onRefresh?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+      setCancelError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    } finally {
+      setCancelBusy(false);
     }
   };
 
@@ -190,7 +207,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
       {/* Filter Bar */}
       <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end text-xs">
         <div>
-          <label className="text-[10px] uppercase text-slate-400 block mb-1">From</label>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">{t("fromDateLabel")}</label>
           <input
             type="date"
             value={fromDate}
@@ -199,7 +216,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           />
         </div>
         <div>
-          <label className="text-[10px] uppercase text-slate-400 block mb-1">To</label>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">{t("toDateLabel")}</label>
           <input
             type="date"
             value={toDate}
@@ -208,13 +225,13 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           />
         </div>
         <div>
-          <label className="text-[10px] uppercase text-slate-400 block mb-1">Shift</label>
+          <label className="text-[10px] uppercase text-slate-400 block mb-1">{t("shiftLabel")}</label>
           <select
             value={shiftId}
             onChange={(e) => setShiftId(e.target.value)}
             className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-2.5 py-1.5"
           >
-            <option value="">All shifts</option>
+            <option value="">{t("allShifts")}</option>
             {shifts.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.cashier_name} ({formatDateTime(s.opened_at, lang)})
@@ -250,7 +267,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold inline-flex items-center justify-center gap-1"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          Reset
+          {t("resetFilters")}
         </button>
       </div>
 
@@ -290,7 +307,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
 
           {/* Collection by payment method */}
           <div className="bg-[#131a2a] border border-slate-800 rounded-2xl p-4 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase text-slate-400">Collection by Payment Method</h3>
+            <h3 className="text-xs font-bold uppercase text-slate-400">{t("collectionByPayment")}</h3>
             {(() => {
               const cashVal = Number(summary.payment_split.cash ?? 0);
               const cardVal = Number(summary.payment_split.card ?? 0);
@@ -337,7 +354,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                     </div>
                   </div>
                   <div className="kpi-card p-3 rounded-xl bg-[#0b0f19] border border-cyan-500/30">
-                    <div className="text-cyan-300">NON-CASH TOTAL</div>
+                    <div className="text-cyan-300">{t("nonCashTotal")}</div>
                     <div className="text-base font-extrabold text-cyan-300 mt-0.5">
                       {formatMoney(nonCashTotal.toFixed(2), currency, lang)}
                     </div>
@@ -370,12 +387,12 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
           <thead className="text-slate-400 border-b border-slate-800">
             <tr>
               <th className="py-2 text-start">#</th>
-              <th className="py-2 text-start">Cashier</th>
-              <th className="py-2 text-start">Payments</th>
-              <th className="py-2 text-start">Total</th>
-              <th className="py-2 text-start">Status</th>
-              <th className="py-2 text-start">Time</th>
-              <th className="py-2 text-end">Actions</th>
+              <th className="py-2 text-start">{t("colCashier")}</th>
+              <th className="py-2 text-start">{t("colPayments")}</th>
+              <th className="py-2 text-start">{t("colTotal")}</th>
+              <th className="py-2 text-start">{t("colStatus")}</th>
+              <th className="py-2 text-start">{t("colTime")}</th>
+              <th className="py-2 text-end">{t("colActions")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
@@ -387,7 +404,8 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                   <div className="flex flex-wrap gap-1">
                     {inv.payments.map((p, idx) => (
                       <span key={idx} className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-200">
-                        {p.method}: {formatMoney(p.amount, currency, lang)}
+                        {p.method === "cash" || p.method === "card" || p.method === "wallet" || p.method === "instapay" || p.method === "credit" ? t(p.method) : p.method}:{" "}
+                        {formatMoney(p.amount, currency, lang)}
                       </span>
                     ))}
                   </div>
@@ -399,7 +417,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                       inv.status === "CANCELLED" ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"
                     }`}
                   >
-                    {inv.status}
+                    {inv.status === "CANCELLED" ? t("statusCancelled") : t("statusCompleted")}
                   </span>
                 </td>
                 <td className="py-2.5 text-slate-400">{formatDateTime(inv.created_at, lang)}</td>
@@ -416,7 +434,11 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                     {inv.status !== "CANCELLED" && (
                       <button
                         type="button"
-                        onClick={() => setCancelTarget(inv)}
+                        onClick={() => {
+                          setCancelTarget(inv);
+                          setCancelReason("");
+                          setCancelError(null);
+                        }}
                         className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1"
                       >
                         <Ban className="w-3 h-3" />
@@ -448,16 +470,16 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
             </a>
           </div>
           {profitability.length === 0 ? (
-            <div className="text-xs text-slate-500 py-4 text-center">No sales in this period</div>
+            <div className="text-xs text-slate-500 py-4 text-center">{t("noSalesPeriod")}</div>
           ) : (
             <table className="w-full text-xs text-start">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-1.5 text-start">Item</th>
-                  <th className="py-1.5 text-start">Qty</th>
-                  <th className="py-1.5 text-start">Rev</th>
-                  <th className="py-1.5 text-start">COGS</th>
-                  <th className="py-1.5 text-start">Profit</th>
+                  <th className="py-1.5 text-start">{t("colItem")}</th>
+                  <th className="py-1.5 text-start">{t("colQty")}</th>
+                  <th className="py-1.5 text-start">{t("revenueShort")}</th>
+                  <th className="py-1.5 text-start">{t("cogs")}</th>
+                  <th className="py-1.5 text-start">{t("profitLabel")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
@@ -490,15 +512,15 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
             </a>
           </div>
           {purchaseNeeds.length === 0 ? (
-            <div className="text-xs text-slate-500 py-4 text-center">No recipe consumption in this period</div>
+            <div className="text-xs text-slate-500 py-4 text-center">{t("noConsumptionPeriod")}</div>
           ) : (
             <table className="w-full text-xs text-start">
               <thead className="text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-1.5 text-start">Material</th>
-                  <th className="py-1.5 text-start">Used</th>
-                  <th className="py-1.5 text-start">In Stock</th>
-                  <th className="py-1.5 text-start">Reorder</th>
+                  <th className="py-1.5 text-start">{t("materialLabel")}</th>
+                  <th className="py-1.5 text-start">{t("usedLabel")}</th>
+                  <th className="py-1.5 text-start">{t("inStockLabel")}</th>
+                  <th className="py-1.5 text-start">{t("reorderLabel")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
@@ -525,11 +547,11 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
         <table className="w-full text-xs text-start">
           <thead className="text-slate-400 border-b border-slate-800">
             <tr>
-              <th className="py-2 text-start">Actor</th>
-              <th className="py-2 text-start">Action</th>
-              <th className="py-2 text-start">Entity</th>
-              <th className="py-2 text-start">Reason</th>
-              <th className="py-2 text-start">Time</th>
+              <th className="py-2 text-start">{t("colActor")}</th>
+              <th className="py-2 text-start">{t("colAction")}</th>
+              <th className="py-2 text-start">{t("colEntity")}</th>
+              <th className="py-2 text-start">{t("colReason")}</th>
+              <th className="py-2 text-start">{t("colTime")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
@@ -558,8 +580,14 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">
-                  {viewInvoice.status}
+                <span
+                  className={`px-2 py-0.5 rounded text-xs font-bold ${
+                    viewInvoice.status === "CANCELLED"
+                      ? "bg-rose-500/20 text-rose-300"
+                      : "bg-emerald-500/20 text-emerald-300"
+                  }`}
+                >
+                  {viewInvoice.status === "CANCELLED" ? t("statusCancelled") : t("statusCompleted")}
                 </span>
                 <button onClick={() => setViewInvoice(null)} className="text-slate-400 hover:text-white">
                   <X className="w-4 h-4" />
@@ -569,25 +597,25 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs bg-[#0b0f19] p-3 rounded-xl border border-slate-800">
               <div>
-                <span className="text-slate-400 block">Cashier</span>
+                <span className="text-slate-400 block">{t("colCashier")}</span>
                 <span className="font-bold text-white">{viewInvoice.cashier_name}</span>
               </div>
               {viewInvoice.device_name && (
                 <div>
-                  <span className="text-slate-400 block">Device</span>
+                  <span className="text-slate-400 block">{t("deviceLabel")}</span>
                   <span className="font-bold text-white">{viewInvoice.device_name} ({viewInvoice.device_type})</span>
                 </div>
               )}
               {viewInvoice.customer_name && (
                 <div>
-                  <span className="text-slate-400 block">Customer</span>
+                  <span className="text-slate-400 block">{t("customerLabel")}</span>
                   <span className="font-bold text-white">{viewInvoice.customer_name}</span>
                 </div>
               )}
               {viewInvoice.session_minutes !== null && viewInvoice.session_minutes !== undefined && (
                 <div>
-                  <span className="text-slate-400 block">Duration</span>
-                  <span className="font-bold text-cyan-300">{viewInvoice.session_minutes} min</span>
+                  <span className="text-slate-400 block">{t("durationLabel")}</span>
+                  <span className="font-bold text-cyan-300">{viewInvoice.session_minutes} {t("minutes")}</span>
                 </div>
               )}
             </div>
@@ -596,10 +624,10 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
               <table className="w-full text-xs">
                 <thead className="text-slate-400 border-b border-slate-800">
                   <tr>
-                    <th className="py-1.5 text-start">ITEM</th>
-                    <th className="py-1.5 text-start">QTY</th>
-                    <th className="py-1.5 text-start">PRICE</th>
-                    <th className="py-1.5 text-end">TOTAL</th>
+                    <th className="py-1.5 text-start">{t("colItem")}</th>
+                    <th className="py-1.5 text-start">{t("colQty")}</th>
+                    <th className="py-1.5 text-start">{t("priceLabel")}</th>
+                    <th className="py-1.5 text-end">{t("colTotal")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -617,7 +645,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
 
             <div className="space-y-1 text-xs border-t border-slate-800 pt-3">
               <div className="flex justify-between text-slate-400">
-                <span>Before Discount</span>
+                <span>{t("beforeDiscount")}</span>
                 <span>{formatMoney(viewInvoice.subtotal_before_discount, currency, lang)}</span>
               </div>
               {Number(viewInvoice.discount_amount) > 0 && (
@@ -699,7 +727,7 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
             {selectedDevUtil && (
               <div className="p-4 rounded-xl bg-[#0b0f19] border border-slate-800 grid grid-cols-3 gap-3 text-xs">
                 <div>
-                  <div className="text-slate-400">Sessions</div>
+                  <div className="text-slate-400">{t("sessionsLabel")}</div>
                   <div className="text-lg font-extrabold text-white">{selectedDevUtil.sessions_count}</div>
                 </div>
                 <div>
@@ -720,25 +748,38 @@ export function ReportsPage({ currency, lang }: ReportsPageProps) {
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white">{cancelTarget.invoice_number} — {t("cancel")}</h3>
+            {cancelError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {cancelError}
+              </div>
+            )}
             <input
               value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                if (cancelError) setCancelError(null);
+              }}
               placeholder={t("voidReason")}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setCancelTarget(null)}
+                onClick={() => {
+                  setCancelTarget(null);
+                  setCancelError(null);
+                }}
                 className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold"
               >
                 {t("cancel")}
               </button>
               <button
                 type="button"
+                disabled={cancelBusy}
                 onClick={handleCancelInvoice}
-                className="flex-1 py-2 rounded-xl bg-rose-500 text-white text-xs font-bold"
+                className="flex-1 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
+                {cancelBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t("confirm")}
               </button>
             </div>

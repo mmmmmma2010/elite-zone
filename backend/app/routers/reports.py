@@ -18,6 +18,7 @@ from app.models.finance import Customer, Expense, FinanceTransaction, Invoice, I
 from app.models.gaming import Device, SessionSegment
 from app.models.gaming import Session as GamingSession
 from app.models.pos import InventoryItem, MenuItem, Order, OrderItem, StockMovement
+from app.realtime import floor_ws_manager
 from app.schemas.reports import (
     AuditLogOut,
     CancelInvoiceRequest,
@@ -33,8 +34,22 @@ from app.schemas.reports import (
 from app.security import effective_tenant_id, require_permission
 from app.services.audit import api_error, write_audit_log
 from app.services.billing import ensure_utc, quantize_money
+from app.services.voids import cancel_invoice_effects
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
+
+
+def _cancelled_session_ids(db: Session, tid: str) -> set[str]:
+    """Closed sessions whose invoice was cancelled must not count as revenue anywhere."""
+    return set(
+        db.scalars(
+            select(Invoice.session_id).where(
+                Invoice.tenant_id == tid,
+                Invoice.status == "CANCELLED",
+                Invoice.session_id.is_not(None),
+            )
+        ).all()
+    )
 
 
 def _date_bounds(from_date: date | None, to_date: date | None) -> tuple[datetime | None, datetime | None]:
@@ -216,7 +231,7 @@ def get_invoice(
 
 
 @router.post("/invoices/{invoice_id}/cancel", response_model=InvoiceOut)
-def cancel_invoice(
+async def cancel_invoice(
     invoice_id: str,
     payload: CancelInvoiceRequest,
     user: User = Depends(require_permission("reports")),
@@ -234,8 +249,8 @@ def cancel_invoice(
     if inv.status == "CANCELLED":
         raise api_error(409, "ALREADY_CANCELLED", "الفاتورة ملغاة بالفعل", "Invoice is already cancelled")
 
-    inv.status = "CANCELLED"
-    inv.cancel_reason = payload.reason.strip()
+    reason = payload.reason.strip()
+    voided_orders = cancel_invoice_effects(db, tenant_id=tid, actor_id=user.id, invoice=inv, reason=reason)
     write_audit_log(
         db,
         tenant_id=tid,
@@ -244,10 +259,11 @@ def cancel_invoice(
         entity_type="invoice",
         entity_id=inv.id,
         reason=inv.cancel_reason,
-        payload={"invoice_number": inv.invoice_number, "total": str(inv.total)},
+        payload={"invoice_number": inv.invoice_number, "total": str(inv.total), "voided_orders": voided_orders},
     )
     db.commit()
     db.refresh(inv)
+    await floor_ws_manager.broadcast("device_updated", payload={"invoice_cancelled": inv.id})
     return _serialize_invoice(inv)
 
 
@@ -292,6 +308,9 @@ def reports_summary(
     if payment_method:
         matched_session_ids = {inv.session_id for inv in invoices if inv.session_id}
         sess_stmt = sess_stmt.where(GamingSession.id.in_(matched_session_ids)) if matched_session_ids else sess_stmt.where(GamingSession.id == "")
+    cancelled_sessions = _cancelled_session_ids(db, tid)
+    if cancelled_sessions:
+        sess_stmt = sess_stmt.where(GamingSession.id.not_in(cancelled_sessions))
     closed_sessions = db.scalars(sess_stmt).all()
 
     ord_stmt = select(Order).where(Order.tenant_id == tid, Order.status == "confirmed")
@@ -392,6 +411,9 @@ def device_utilization(
         sess_stmt = sess_stmt.where(GamingSession.ended_at >= start_dt)
     if end_dt:
         sess_stmt = sess_stmt.where(GamingSession.ended_at <= end_dt)
+    cancelled_sessions = _cancelled_session_ids(db, tid)
+    if cancelled_sessions:
+        sess_stmt = sess_stmt.where(GamingSession.id.not_in(cancelled_sessions))
     closed_sessions = db.scalars(sess_stmt).all()
 
     stats: dict[str, dict] = {
@@ -578,7 +600,7 @@ def _compute_purchase_needs(
     start_dt, end_dt = _date_bounds(from_date, to_date)
     stmt = select(StockMovement).where(
         StockMovement.tenant_id == tid,
-        StockMovement.movement_type.in_(["sale", "sale_deduction"]),
+        StockMovement.movement_type.in_(["sale", "sale_deduction", "void_restore"]),
         StockMovement.inventory_item_id.is_not(None),
     )
     if start_dt:
@@ -591,13 +613,14 @@ def _compute_purchase_needs(
     for mv in movements:
         if not mv.inventory_item_id:
             continue
-        consumed_by_inv[mv.inventory_item_id] = consumed_by_inv.get(mv.inventory_item_id, Decimal("0.00")) + abs(Decimal(mv.qty_delta))
+        # sales are negative deltas, void restores positive -> net consumption = -sum(delta)
+        consumed_by_inv[mv.inventory_item_id] = consumed_by_inv.get(mv.inventory_item_id, Decimal("0.00")) - Decimal(mv.qty_delta)
 
     inv_map = {i.id: i for i in db.scalars(select(InventoryItem).where(InventoryItem.tenant_id == tid, InventoryItem.is_active.is_(True))).all()}
     result: list[PurchaseNeedOut] = []
     for inv_id, consumed in consumed_by_inv.items():
         inv = inv_map.get(inv_id)
-        if not inv:
+        if not inv or consumed <= Decimal("0.00"):
             continue
         target_level = consumed + Decimal(inv.min_threshold)
         reorder = max(Decimal("0.00"), target_level - Decimal(inv.current_qty))

@@ -53,6 +53,16 @@ def compute_shift_cash_summary(db: Session, shift: Shift) -> dict:
             GamingSession.status == "closed",
         )
     ).all()
+    cancelled_session_ids = set(
+        db.scalars(
+            select(Invoice.session_id).where(
+                Invoice.shift_id == shift.id,
+                Invoice.status == "CANCELLED",
+                Invoice.session_id.is_not(None),
+            )
+        ).all()
+    )
+    closed_sessions = [s for s in closed_sessions if s.id not in cancelled_session_ids]
 
     expenses = db.scalars(select(Expense).where(Expense.shift_id == shift.id)).all()
     finance_txs = db.scalars(

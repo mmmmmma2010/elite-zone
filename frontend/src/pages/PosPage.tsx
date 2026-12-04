@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Coffee, Minus, Plus, Search, ShoppingCart, Trash2, XCircle } from "lucide-react";
+import { Coffee, Loader2, Minus, Plus, Search, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { ApiError, apiFetch, generateIdempotencyKey } from "../api/client";
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { getT } from "../i18n/translations";
@@ -26,6 +26,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
   const [orders, setOrders] = useState<Order[]>([]);
   const [voidTarget, setVoidTarget] = useState<Order | null>(null);
   const [voidReason, setVoidReason] = useState("");
+  const [voidError, setVoidError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,20 +93,29 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
   };
 
   const handleVoid = async () => {
-    if (!voidTarget || voidReason.trim().length < 2) return;
+    if (!voidTarget) return;
+    if (voidReason.trim().length < 2) {
+      setVoidError(
+        lang === "ar"
+          ? "يرجى كتابة سبب الإلغاء (حرفين على الأقل)"
+          : "Please enter a void reason (at least 2 characters)",
+      );
+      return;
+    }
     setBusy(true);
+    setVoidError(null);
     setError(null);
     try {
       await apiFetch(`/api/v1/orders/${voidTarget.id}/void`, {
         method: "POST",
-        body: JSON.stringify({ reason: voidReason }),
+        body: JSON.stringify({ reason: voidReason.trim() }),
       });
       setVoidTarget(null);
       setVoidReason("");
       await loadOrders();
       onOrderCompleted();
     } catch (err) {
-      setError(err instanceof ApiError ? err.localized(lang) : "Void failed");
+      setVoidError(err instanceof ApiError ? err.localized(lang) : "Void failed");
     } finally {
       setBusy(false);
     }
@@ -316,9 +326,10 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
             <button
               disabled={busy || cartEntries.length === 0}
               onClick={handleSubmitOrder}
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-extrabold"
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-extrabold inline-flex items-center justify-center gap-2"
             >
-              {busy ? "..." : t("sendOrder")}
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              {t("sendOrder")}
             </button>
           </div>
         </div>
@@ -331,13 +342,13 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
           <table className="w-full text-xs text-start">
             <thead className="text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="py-2 text-start">ID</th>
-                <th className="py-2 text-start">Type</th>
-                <th className="py-2 text-start">Items</th>
+                <th className="py-2 text-start">{t("colId")}</th>
+                <th className="py-2 text-start">{t("colType")}</th>
+                <th className="py-2 text-start">{t("colItems")}</th>
                 <th className="py-2 text-start">{t("grandTotal")}</th>
-                <th className="py-2 text-start">Status</th>
-                <th className="py-2 text-start">Time</th>
-                {(userRole === "owner" || userRole === "manager") && <th className="py-2 text-end">Action</th>}
+                <th className="py-2 text-start">{t("colStatus")}</th>
+                <th className="py-2 text-start">{t("colTime")}</th>
+                {(userRole === "owner" || userRole === "manager") && <th className="py-2 text-end">{t("colAction")}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
@@ -345,7 +356,7 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
                 <tr key={ord.id}>
                   <td className="py-2.5 font-mono text-slate-400">{ord.id.slice(0, 8)}</td>
                   <td className="py-2.5">
-                    {ord.order_type}
+                    {ord.order_type === "takeaway" ? t("orderTakeaway") : t("orderSession")}
                     {ord.source === "qr" && (
                       <span className="ms-1.5 px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
                         QR
@@ -360,10 +371,20 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
                   <td className="py-2.5">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        ord.status === "voided" ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"
+                        ord.status === "voided" || ord.status === "rejected"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : ord.status === "pending"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-emerald-500/20 text-emerald-300"
                       }`}
                     >
-                      {ord.status === "voided" ? t("voided") : t("confirmed")}
+                      {ord.status === "voided"
+                        ? t("voided")
+                        : ord.status === "rejected"
+                          ? t("rejected")
+                          : ord.status === "pending"
+                            ? t("pending")
+                            : t("confirmed")}
                     </span>
                   </td>
                   <td className="py-2.5 text-slate-400">{formatDateTime(ord.created_at, lang)}</td>
@@ -371,7 +392,11 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
                     <td className="py-2.5 text-end">
                       {ord.status === "confirmed" && !ord.session_id && (
                         <button
-                          onClick={() => setVoidTarget(ord)}
+                          onClick={() => {
+                            setVoidTarget(ord);
+                            setVoidReason("");
+                            setVoidError(null);
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 font-semibold inline-flex items-center gap-1"
                         >
                           <XCircle className="w-3.5 h-3.5" />
@@ -391,18 +416,39 @@ export function PosPage({ categories, menuItems, userRole, currency, lang, onOrd
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
             <h3 className="font-bold text-white">{t("voidOrder")}</h3>
+            {voidError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {voidError}
+              </div>
+            )}
             <input
               type="text"
               placeholder={t("voidReason")}
               value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
+              onChange={(e) => {
+                setVoidReason(e.target.value);
+                if (voidError) setVoidError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2.5 text-sm"
             />
             <div className="flex gap-2">
-              <button onClick={() => setVoidTarget(null)} className="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setVoidTarget(null);
+                  setVoidError(null);
+                }}
+                className="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200"
+              >
                 {t("cancel")}
               </button>
-              <button onClick={handleVoid} className="flex-1 py-2 rounded-xl bg-rose-500 text-white font-bold">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleVoid}
+                className="flex-1 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t("confirm")}
               </button>
             </div>
