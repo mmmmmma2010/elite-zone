@@ -62,7 +62,7 @@ export function SuperAdminPage({ lang, onImpersonated }: SuperAdminPageProps) {
   const [phone, setPhone] = useState("");
   const [adminName, setAdminName] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
-  const [adminPassword, setAdminPassword] = useState("owner123");
+  const [adminPassword, setAdminPassword] = useState("");
   const [trialDays, setTrialDays] = useState("7");
 
   // Plan Create Form
@@ -125,6 +125,7 @@ export function SuperAdminPage({ lang, onImpersonated }: SuperAdminPageProps) {
       setPhone("");
       setAdminName("");
       setAdminUsername("");
+      setAdminPassword("");
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");

@@ -7,7 +7,6 @@ from typing import Callable
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
 from fastapi import Cookie, Depends, Header
 from sqlalchemy.orm import Session
 
@@ -28,8 +27,19 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return _ph.verify(password_hash, password)
-    except VerifyMismatchError:
+    except Exception:  # VerifyMismatchError, InvalidHashError, VerificationError
         return False
+
+
+# Well-known demo/sample passwords shipped with the seed data and docs. They are rejected at
+# login (and when setting a new password) whenever APP_ENV=production.
+WEAK_DEFAULT_PASSWORDS: frozenset[str] = frozenset(
+    {"owner123", "manager123", "cashier123", "superadmin123", "ChangeMe123!", "admin123", "password"}
+)
+
+
+def is_weak_default_password(password: str) -> bool:
+    return password.strip() in WEAK_DEFAULT_PASSWORDS
 
 
 def check_login_rate_limit(key: str) -> None:

@@ -30,7 +30,7 @@ from app.routers import (
 from app.routers import (
     settings as settings_router,
 )
-from app.seed import seed_demo_data
+from app.seed import harden_default_credentials, seed_demo_data
 
 logger = logging.getLogger("ps_cafe_pro")
 
@@ -44,6 +44,15 @@ async def lifespan(_app: FastAPI):
         db = SessionLocal()
         try:
             seed_demo_data(db)
+        finally:
+            db.close()
+    if settings.is_production:
+        db = SessionLocal()
+        try:
+            for action in harden_default_credentials(db):
+                logger.warning("Demo credential hardening: %s", action)
+        except Exception:  # never block startup on hardening
+            logger.exception("Failed to harden default demo credentials")
         finally:
             db.close()
     yield

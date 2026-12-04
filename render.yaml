@@ -18,7 +18,16 @@ services:
         value: "1"
       - key: SEED_DEMO_DATA
         value: "true"
+      - key: APP_ENV
+        value: "production"
       - key: DEFAULT_OWNER_USERNAME
         value: "owner"
+      # Set strong secrets in the dashboard; demo passwords are rejected in production.
       - key: DEFAULT_OWNER_PASSWORD
-        value: "ChangeMe123!"
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
+      - key: DEMO_MANAGER_PASSWORD
+        sync: false
+      - key: DEMO_CASHIER_PASSWORD
+        sync: false

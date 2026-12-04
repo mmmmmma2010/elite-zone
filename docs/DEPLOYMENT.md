@@ -50,7 +50,17 @@ On startup, the container automatically runs `alembic upgrade head` and (if `SEE
 | `BILLING_ROUNDING_MINUTES` | No | `1` | Time billing rounding step (`1`, `5`, `15`) |
 | `SEED_DEMO_DATA` | No | `true` | Set `false` in production after initial seed |
 | `DEFAULT_OWNER_USERNAME` | No | `owner` | Initial owner username created on seed |
-| `DEFAULT_OWNER_PASSWORD` | No | `owner123` | Initial owner password (change immediately!) |
+| `DEFAULT_OWNER_PASSWORD` | Prod=Yes | `owner123` | Initial owner password (change immediately!) |
+| `APP_ENV` | No | `development` (`production` in the Docker image) | In `production`, all well-known demo passwords (`owner123`, `manager123`, `cashier123`, `superadmin123`, `ChangeMe123!`) are rejected at login, and the frontend never shows demo quick-login buttons |
+| `SUPERADMIN_USERNAME` | No | `superadmin` | Platform super-admin username created on seed |
+| `SUPERADMIN_PASSWORD` | Prod=Yes | `superadmin123` | Platform super-admin password |
+| `DEMO_MANAGER_PASSWORD` / `DEMO_CASHIER_PASSWORD` | No | `manager123` / `cashier123` | Passwords for the seeded manager / cashier accounts |
+
+> [!IMPORTANT]
+> On every start with `APP_ENV=production`, any seeded account still using its demo password is automatically
+> rotated to the matching env password above (when it is at least 8 characters and not a demo value) or
+> **disabled** otherwise, and its existing sessions are revoked. Set strong values for `DEFAULT_OWNER_PASSWORD`
+> and `SUPERADMIN_PASSWORD` before deploying.
 
 ---
 
@@ -98,6 +108,8 @@ For **\$0/month** cloud hosting with **no credit card required** on either servi
    - `SEED_DEMO_DATA` = `true` *(for the first boot)*
    - `DEFAULT_OWNER_USERNAME` = `owner`
    - `DEFAULT_OWNER_PASSWORD` = your strong initial password
+   - `SUPERADMIN_PASSWORD` = a different strong password for the platform admin
+   - *(optional)* `DEMO_MANAGER_PASSWORD`, `DEMO_CASHIER_PASSWORD` — otherwise the seeded manager/cashier accounts are disabled
 4. **Verify & Harden:**
    - Open `https://<your-app>.b4a.run/api/v1/health` to confirm `{"status":"ok","database":"connected"}`.
    - Sign in at `https://<your-app>.b4a.run/` and set `SEED_DEMO_DATA=false` in Back4App once seeded.

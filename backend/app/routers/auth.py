@@ -28,6 +28,7 @@ from app.security import (
     effective_tenant_id,
     get_current_user,
     hash_password,
+    is_weak_default_password,
     record_failed_login,
     require_permission,
     verify_password,
@@ -35,6 +36,17 @@ from app.security import (
 from app.services.audit import api_error, write_audit_log
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
+
+
+def _reject_weak_password(password: str) -> None:
+    """Block the well-known demo passwords from being (re)used on production deployments."""
+    if get_settings().is_production and is_weak_default_password(password):
+        raise api_error(
+            400,
+            "WEAK_PASSWORD",
+            "كلمة المرور دي تجريبية ومعروفة، اختر كلمة مرور أقوى",
+            "This is a well-known demo password; choose a stronger password",
+        )
 
 
 def serialize_user(user: User) -> UserOut:
@@ -105,6 +117,11 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
+def _hashed_strong(password: str) -> str:
+    _reject_weak_password(password)
+    return hash_password(password)
+
+
 @router.post("/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)) -> AuthResponse:
     ident = payload.username.strip()
@@ -113,7 +130,8 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     user = db.scalar(
         select(User).where(or_(User.username == ident, User.email == ident))
     )
-    if not user or not verify_password(payload.password, user.password_hash):
+    demo_password_blocked = get_settings().is_production and is_weak_default_password(payload.password)
+    if not user or demo_password_blocked or not verify_password(payload.password, user.password_hash):
         record_failed_login(ident.lower())
         raise api_error(
             401,
@@ -182,6 +200,7 @@ def change_password(
             "كلمة المرور الحالية غير صحيحة",
             "Current password is incorrect",
         )
+    _reject_weak_password(payload.new_password)
     user.password_hash = hash_password(payload.new_password)
     user.token_version = (user.token_version or 1) + 1
     write_audit_log(
@@ -255,7 +274,7 @@ def create_user(
         name=payload.name.strip(),
         username=payload.username.strip(),
         email=payload.email.strip() if payload.email else None,
-        password_hash=hash_password(payload.password),
+        password_hash=_hashed_strong(payload.password),
         role=payload.role,
         permissions_json=json.dumps(perms),
     )
@@ -310,6 +329,7 @@ def update_user(
         target.is_active = payload.is_active
         changes["is_active"] = target.is_active
     if payload.password is not None:
+        _reject_weak_password(payload.password)
         target.password_hash = hash_password(payload.password)
         target.token_version = (target.token_version or 1) + 1
         changes["password_changed"] = True

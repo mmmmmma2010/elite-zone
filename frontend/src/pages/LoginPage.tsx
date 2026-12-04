@@ -10,10 +10,14 @@ interface LoginPageProps {
   onSuccess: (auth: AuthResponse) => void;
 }
 
+// Demo quick-login buttons are a local-development convenience only. They are stripped from
+// production builds (and the backend rejects demo passwords when APP_ENV=production).
+const SHOW_DEMO_LOGIN = import.meta.env.DEV && import.meta.env.VITE_HIDE_DEMO_LOGIN !== "true";
+
 export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
   const t = getT(lang);
-  const [username, setUsername] = useState("owner");
-  const [password, setPassword] = useState("owner123");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +90,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
               <input
                 type="text"
                 required
+                autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-4 text-slate-100 focus:outline-none focus:border-cyan-500"
@@ -100,6 +105,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
               <input
                 type={showPassword ? "text" : "password"}
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-[#0b0f1a] border border-slate-700 rounded-xl py-2.5 ps-10 pe-10 text-slate-100 focus:outline-none focus:border-cyan-500"
@@ -125,6 +131,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
           </button>
         </form>
 
+        {SHOW_DEMO_LOGIN && (
         <div className="mt-6 pt-5 border-t border-slate-800">
           <p className="text-xs text-slate-400 mb-2.5">{t("demoQuickLogin")}</p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -158,6 +165,7 @@ export function LoginPage({ lang, onToggleLang, onSuccess }: LoginPageProps) {
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

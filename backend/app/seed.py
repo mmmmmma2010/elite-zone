@@ -117,6 +117,51 @@ def seed_platform_defaults(db: Session) -> list[Plan]:
     return list(plans_by_code.values())
 
 
+_DEMO_DEFAULT_PASSWORDS: dict[str, str] = {
+    "super_admin": "superadmin123",
+    "owner": "owner123",
+    "manager": "manager123",
+    "cashier": "cashier123",
+}
+
+
+def harden_default_credentials(db: Session) -> list[str]:
+    """Production safety net for seeded demo accounts.
+
+    Any account that still uses its well-known demo password gets the password configured in the
+    environment (SUPERADMIN_PASSWORD, DEFAULT_OWNER_PASSWORD, DEMO_MANAGER_PASSWORD,
+    DEMO_CASHIER_PASSWORD) when that value is strong, otherwise it is disabled. All existing
+    tokens for touched accounts are revoked. Returns a list of "username:action" strings.
+    """
+    from app.security import is_weak_default_password, verify_password
+
+    settings = get_settings()
+    replacements = {
+        "super_admin": settings.SUPERADMIN_PASSWORD,
+        "owner": settings.DEFAULT_OWNER_PASSWORD,
+        "manager": settings.DEMO_MANAGER_PASSWORD,
+        "cashier": settings.DEMO_CASHIER_PASSWORD,
+    }
+    actions: list[str] = []
+    users = db.scalars(select(User).where(User.role.in_(list(_DEMO_DEFAULT_PASSWORDS)))).all()
+    for user in users:
+        weak = [_DEMO_DEFAULT_PASSWORDS[user.role], "ChangeMe123!"]
+        if not any(verify_password(pw, user.password_hash) for pw in weak):
+            continue
+        new_pw = replacements.get(user.role) or ""
+        if len(new_pw) >= 8 and not is_weak_default_password(new_pw):
+            user.password_hash = hash_password(new_pw)
+            user.is_active = True
+            actions.append(f"{user.username}:rotated")
+        else:
+            user.is_active = False
+            actions.append(f"{user.username}:disabled")
+        user.token_version = (user.token_version or 1) + 1
+    if actions:
+        db.commit()
+    return actions
+
+
 def seed_demo_data(db: Session) -> Tenant:
     """Populate default tenant, 17 device types, roles/permissions, stations, menu, recipes, plans, and trial."""
     dt_map = seed_system_device_types(db)
@@ -150,9 +195,9 @@ def seed_demo_data(db: Session) -> Tenant:
                 User(
                     tenant_id=existing_tenant.id,
                     name="مدير المنصة (Super Admin)",
-                    username="superadmin",
+                    username=get_settings().SUPERADMIN_USERNAME,
                     email="superadmin@pscafepro.local",
-                    password_hash=hash_password("superadmin123"),
+                    password_hash=hash_password(get_settings().SUPERADMIN_PASSWORD),
                     role="super_admin",
                     permissions_json=json.dumps(default_permissions_for_role("super_admin")),
                 )
@@ -206,9 +251,9 @@ def seed_demo_data(db: Session) -> Tenant:
         User(
             tenant_id=tenant.id,
             name="مدير المنصة (Super Admin)",
-            username="superadmin",
+            username=settings.SUPERADMIN_USERNAME,
             email="superadmin@pscafepro.local",
-            password_hash=hash_password("superadmin123"),
+            password_hash=hash_password(settings.SUPERADMIN_PASSWORD),
             role="super_admin",
             permissions_json=json.dumps(default_permissions_for_role("super_admin")),
         ),
@@ -226,7 +271,7 @@ def seed_demo_data(db: Session) -> Tenant:
             name="مشرف الصالة (Manager)",
             username="manager",
             email="manager@pscafepro.local",
-            password_hash=hash_password("manager123"),
+            password_hash=hash_password(settings.DEMO_MANAGER_PASSWORD),
             role="manager",
             permissions_json=json.dumps(default_permissions_for_role("manager")),
         ),
@@ -235,7 +280,7 @@ def seed_demo_data(db: Session) -> Tenant:
             name="كاشير الوردية (Cashier)",
             username="cashier",
             email="cashier@pscafepro.local",
-            password_hash=hash_password("cashier123"),
+            password_hash=hash_password(settings.DEMO_CASHIER_PASSWORD),
             role="cashier",
             permissions_json=json.dumps(default_permissions_for_role("cashier")),
         ),

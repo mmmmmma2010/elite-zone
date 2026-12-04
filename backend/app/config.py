@@ -32,11 +32,23 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:8000"
     STATIC_DIR: str = ""
 
+    # "development" keeps the demo credentials usable locally; "production" disables
+    # every well-known demo password at login and rotates/disables seeded demo accounts.
+    APP_ENV: str = "development"
+
     SEED_DEMO_DATA: bool = True
     DEFAULT_OWNER_USERNAME: str = "owner"
     DEFAULT_OWNER_PASSWORD: str = "owner123"
+    SUPERADMIN_USERNAME: str = "superadmin"
+    SUPERADMIN_PASSWORD: str = "superadmin123"
+    DEMO_MANAGER_PASSWORD: str = "manager123"
+    DEMO_CASHIER_PASSWORD: str = "cashier123"
     DB_POOL_SIZE: int = 3
     DB_MAX_OVERFLOW: int = 3
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() in {"production", "prod"}
 
     @property
     def cors_origins_list(self) -> List[str]:

@@ -33,8 +33,13 @@ services:
       DEFAULT_CURRENCY: ${DEFAULT_CURRENCY:-EGP}
       BILLING_ROUNDING_MINUTES: ${BILLING_ROUNDING_MINUTES:-1}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      # Local compose = development (demo passwords usable). Set APP_ENV=production for real deployments.
+      APP_ENV: ${APP_ENV:-development}
       DEFAULT_OWNER_USERNAME: ${DEFAULT_OWNER_USERNAME:-owner}
       DEFAULT_OWNER_PASSWORD: ${DEFAULT_OWNER_PASSWORD:-owner123}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-superadmin123}
+      DEMO_MANAGER_PASSWORD: ${DEMO_MANAGER_PASSWORD:-manager123}
+      DEMO_CASHIER_PASSWORD: ${DEMO_CASHIER_PASSWORD:-cashier123}
 
 volumes:
   pgdata:
