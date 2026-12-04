@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Gamepad2, X } from "lucide-react";
 import { apiFetch, useFloorWebSocket } from "./api/client";
 import { CommandPalette } from "./components/CommandPalette";
@@ -155,30 +155,72 @@ export default function App() {
     };
   }, [guestQrToken]);
 
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const pendingRefreshRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
+  const wsRefreshTimerRef = useRef<number | null>(null);
+
   const loadWorkspaceData = useCallback(async () => {
-    try {
-      const [devs, menu, inv, custs, me, rwd, pend] = await Promise.all([
-        apiFetch<DeviceFloor[]>("/api/v1/devices"),
-        apiFetch<{ categories: MenuCategory[]; items: MenuItem[] }>("/api/v1/menu"),
-        apiFetch<InventoryItem[]>("/api/v1/inventory"),
-        apiFetch<Customer[]>("/api/v1/customers"),
-        apiFetch<AuthResponse>("/api/v1/auth/me"),
-        apiFetch<RewardRule[]>("/api/v1/rewards").catch(() => []),
-        apiFetch<Order[]>("/api/v1/orders?status_filter=pending").catch(() => []),
-      ]);
-      setDevices(devs);
-      setCategories(menu.categories);
-      setMenuItems(menu.items);
-      setInventory(inv);
-      setCustomers(custs);
-      setTenant(me.tenant);
-      setActiveShift(me.active_shift);
-      setImpersonating(Boolean(me.impersonating));
-      setRewards(rwd);
-      setPendingOrders(pend);
-    } catch {
-      // handled gracefully if session expired
+    if (inFlightRefreshRef.current) {
+      pendingRefreshRef.current = true;
+      return inFlightRefreshRef.current;
     }
+
+    const run = (async () => {
+      try {
+        do {
+          pendingRefreshRef.current = false;
+          const [devs, menu, inv, custs, me, rwd, pend] = await Promise.all([
+            apiFetch<DeviceFloor[]>("/api/v1/devices"),
+            apiFetch<{ categories: MenuCategory[]; items: MenuItem[] }>("/api/v1/menu"),
+            apiFetch<InventoryItem[]>("/api/v1/inventory"),
+            apiFetch<Customer[]>("/api/v1/customers"),
+            apiFetch<AuthResponse>("/api/v1/auth/me"),
+            apiFetch<RewardRule[]>("/api/v1/rewards").catch(() => []),
+            apiFetch<Order[]>("/api/v1/orders?status=pending").catch(() => []),
+          ]);
+          setDevices(devs);
+          setCategories(menu.categories);
+          setMenuItems(menu.items);
+          setInventory(inv);
+          setCustomers(custs);
+          setTenant(me.tenant);
+          setActiveShift(me.active_shift);
+          setImpersonating(Boolean(me.impersonating));
+          setRewards(rwd);
+          setPendingOrders(pend.filter((o) => o.status === "pending"));
+          lastRefreshAtRef.current = Date.now();
+        } while (pendingRefreshRef.current);
+      } catch {
+        // handled gracefully if session expired
+      } finally {
+        inFlightRefreshRef.current = null;
+      }
+    })();
+
+    inFlightRefreshRef.current = run;
+    return run;
+  }, []);
+
+  const scheduleWsRefresh = useCallback(() => {
+    if (Date.now() - lastRefreshAtRef.current < 350) {
+      return;
+    }
+    if (wsRefreshTimerRef.current) {
+      window.clearTimeout(wsRefreshTimerRef.current);
+    }
+    wsRefreshTimerRef.current = window.setTimeout(() => {
+      wsRefreshTimerRef.current = null;
+      loadWorkspaceData();
+    }, 250);
+  }, [loadWorkspaceData]);
+
+  useEffect(() => {
+    return () => {
+      if (wsRefreshTimerRef.current) {
+        window.clearTimeout(wsRefreshTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -216,7 +258,7 @@ export default function App() {
       });
       playNotificationBeep();
     }
-    loadWorkspaceData();
+    scheduleWsRefresh();
   });
 
   const handleLoginSuccess = (auth: AuthResponse) => {
@@ -396,7 +438,7 @@ export default function App() {
             onRefresh={loadWorkspaceData}
           />
         )}
-        {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} />}
+        {tab === "reports" && <ReportsPage currency={tenant.currency} lang={lang} onRefresh={loadWorkspaceData} />}
         {tab === "super_admin" && (
           <SuperAdminPage lang={lang} onImpersonated={handleImpersonated} />
         )}

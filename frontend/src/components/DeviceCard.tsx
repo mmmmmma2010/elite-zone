@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Clock, Gamepad2, Monitor, Pause, Play, QrCode, Sparkles, Timer, UserPlus } from "lucide-react";
+import { Clock, Gamepad2, Loader2, Monitor, Pause, Play, QrCode, Sparkles, Timer, UserPlus } from "lucide-react";
 import { getT } from "../i18n/translations";
 import type { DeviceFloor, Lang } from "../types";
 import { elapsedSecondsSince, formatDuration, formatMoney } from "../utils/format";
@@ -9,6 +9,7 @@ interface DeviceCardProps {
   currency: string;
   lang: Lang;
   compact?: boolean;
+  isBusy?: boolean;
   onStart: (device: DeviceFloor) => void;
   onQuickStartOpen?: (device: DeviceFloor) => void;
   onStartTimed?: (device: DeviceFloor) => void;
@@ -22,6 +23,7 @@ export function DeviceCard({
   currency,
   lang,
   compact = false,
+  isBusy = false,
   onStart,
   onQuickStartOpen,
   onStartTimed,
@@ -213,16 +215,22 @@ export function DeviceCard({
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => (onQuickStartOpen ? onQuickStartOpen(device) : onStart(device))}
-              className="group py-2 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 hover:shadow-[0_6px_18px_-6px_rgba(16,185,129,0.55)] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1 transition"
+              className="group py-2 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 hover:shadow-[0_6px_18px_-6px_rgba(16,185,129,0.55)] text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1 transition"
             >
-              <Play className="w-3.5 h-3.5 fill-current transition-transform duration-200 group-hover:scale-110" />
+              {isBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current transition-transform duration-200 group-hover:scale-110" />
+              )}
               {t("startOpen")}
             </button>
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => (onStartTimed ? onStartTimed(device) : onStart(device))}
-              className="group py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1 transition"
+              className="group py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 border border-cyan-500/40 text-cyan-300 font-bold text-xs flex items-center justify-center gap-1 transition"
             >
               <Clock className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-12" />
               {t("setTime")}
@@ -231,8 +239,9 @@ export function DeviceCard({
           {onStartWithCustomer && (
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => onStartWithCustomer(device)}
-              className="group w-full py-1.5 px-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+              className="group w-full py-1.5 px-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 disabled:opacity-50 text-slate-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
             >
               <UserPlus className="w-3.5 h-3.5 text-cyan-400 transition-transform duration-200 group-hover:scale-110" />
               {t("startWithCustomer")}

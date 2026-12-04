@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Clock, LayoutGrid, QrCode, Search, UserPlus, X } from "lucide-react";
+import { Check, Clock, LayoutGrid, Loader2, QrCode, Search, UserPlus, X } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { DeviceCard } from "../components/DeviceCard";
@@ -32,7 +32,7 @@ interface FloorPageProps {
   tenant: TenantInfo;
   user: User;
   lang: Lang;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
 }
 
 export function FloorPage({
@@ -52,14 +52,19 @@ export function FloorPage({
   const [statusFilter, setStatusFilter] = useState<"ALL" | "available" | "occupied">("ALL");
   const [compact, setCompact] = useState(false);
   const [floorError, setFloorError] = useState<string | null>(null);
+  const [busyDeviceId, setBusyDeviceId] = useState<string | null>(null);
+  const [pendingBusyId, setPendingBusyId] = useState<string | null>(null);
 
   const [startTarget, setStartTarget] = useState<DeviceFloor | null>(null);
   const [timedTarget, setTimedTarget] = useState<DeviceFloor | null>(null);
   const [timedMode, setTimedMode] = useState<"single" | "multi">("single");
   const [timedMinutes, setTimedMinutes] = useState<string>("60");
+  const [timedBusy, setTimedBusy] = useState(false);
+  const [timedError, setTimedError] = useState<string | null>(null);
 
   const [custTarget, setCustTarget] = useState<DeviceFloor | null>(null);
   const [custSearch, setCustSearch] = useState("");
+  const [custBusy, setCustBusy] = useState(false);
 
   const [manageTargetId, setManageTargetId] = useState<string | null>(null);
   const [qrTargetId, setQrTargetId] = useState<string | null>(null);
@@ -84,75 +89,104 @@ export function FloorPage({
   });
 
   const handleConfirmPending = async (orderId: string) => {
-    await apiFetch(`/api/v1/orders/${orderId}/confirm`, { method: "POST" });
-    onRefresh();
+    setFloorError(null);
+    setPendingBusyId(orderId);
+    try {
+      await apiFetch(`/api/v1/orders/${orderId}/confirm`, { method: "POST" });
+    } catch (err) {
+      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to confirm order");
+    } finally {
+      await onRefresh();
+      setPendingBusyId(null);
+    }
   };
 
   const handleRejectPending = async (orderId: string) => {
-    await apiFetch(`/api/v1/orders/${orderId}/reject`, {
-      method: "POST",
-      body: JSON.stringify({ reason: "Rejected by cashier" }),
-    });
-    onRefresh();
+    setFloorError(null);
+    setPendingBusyId(orderId);
+    try {
+      await apiFetch(`/api/v1/orders/${orderId}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Rejected by cashier" }),
+      });
+    } catch (err) {
+      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to reject order");
+    } finally {
+      await onRefresh();
+      setPendingBusyId(null);
+    }
   };
 
   const handleQuickStartOpen = async (device: DeviceFloor) => {
     setFloorError(null);
+    setBusyDeviceId(device.id);
     try {
       await apiFetch("/api/v1/sessions/start", {
         method: "POST",
         body: JSON.stringify({
           device_id: device.id,
           billing_mode: "open",
-          mode: "single",
+          player_mode: "single",
         }),
       });
-      onRefresh();
+      await onRefresh();
     } catch (err) {
       setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start session");
+    } finally {
+      setBusyDeviceId(null);
     }
   };
 
   const handleConfirmTimedStart = async () => {
     if (!timedTarget) return;
     const mins = Number(timedMinutes);
-    if (!Number.isFinite(mins) || mins < 1 || mins > 720) return;
+    if (!Number.isFinite(mins) || mins < 1 || mins > 720) {
+      setTimedError(lang === "ar" ? "المدة يجب أن تكون بين 1 و 720 دقيقة" : "Duration must be between 1 and 720 minutes");
+      return;
+    }
     setFloorError(null);
+    setTimedError(null);
+    setTimedBusy(true);
     try {
       await apiFetch("/api/v1/sessions/start", {
         method: "POST",
         body: JSON.stringify({
           device_id: timedTarget.id,
           billing_mode: "timed",
-          mode: timedMode,
+          player_mode: timedMode,
           planned_minutes: mins,
         }),
       });
       setTimedTarget(null);
-      onRefresh();
+      await onRefresh();
     } catch (err) {
-      setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start timed session");
+      setTimedError(err instanceof ApiError ? err.localized(lang) : "Failed to start timed session");
+    } finally {
+      setTimedBusy(false);
     }
   };
 
   const handleStartWithCustomerChoice = async (customerId: string | null) => {
     if (!custTarget) return;
     setFloorError(null);
+    setCustBusy(true);
     try {
       await apiFetch("/api/v1/sessions/start", {
         method: "POST",
         body: JSON.stringify({
           device_id: custTarget.id,
           billing_mode: "open",
-          mode: "single",
+          player_mode: "single",
           customer_id: customerId,
         }),
       });
       setCustTarget(null);
       setCustSearch("");
-      onRefresh();
+      await onRefresh();
     } catch (err) {
       setFloorError(err instanceof ApiError ? err.localized(lang) : "Failed to start session");
+    } finally {
+      setCustBusy(false);
     }
   };
 
@@ -240,7 +274,7 @@ export function FloorPage({
               >
                 <div className="text-xs space-y-0.5">
                   <div className="font-bold text-white">
-                    {ord.device_name || "Station"} • {formatMoney(ord.total_amount, tenant.currency, lang)}
+                    {ord.device_name || t("deviceLabel")} • {formatMoney(ord.total_amount, tenant.currency, lang)}
                   </div>
                   <div className="text-slate-300">
                     {ord.items.map((i) => `${i.qty}× ${i.item_name_snapshot}`).join(", ")}
@@ -249,15 +283,17 @@ export function FloorPage({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
+                    disabled={pendingBusyId === ord.id}
                     onClick={() => handleConfirmPending(ord.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs flex items-center gap-1"
                   >
-                    <Check className="w-3.5 h-3.5" />
+                    {pendingBusyId === ord.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                     {t("confirmOrder")}
                   </button>
                   <button
+                    disabled={pendingBusyId === ord.id}
                     onClick={() => handleRejectPending(ord.id)}
-                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-300 font-bold text-xs flex items-center gap-1"
                   >
                     <X className="w-3.5 h-3.5" />
                     {t("rejectOrder")}
@@ -330,12 +366,14 @@ export function FloorPage({
             currency={tenant.currency}
             lang={lang}
             compact={compact}
+            isBusy={busyDeviceId === device.id}
             onStart={setStartTarget}
             onQuickStartOpen={handleQuickStartOpen}
             onStartTimed={(d) => {
               setTimedTarget(d);
               setTimedMode("single");
               setTimedMinutes("60");
+              setTimedError(null);
             }}
             onStartWithCustomer={(d) => {
               setCustTarget(d);
@@ -405,16 +443,23 @@ export function FloorPage({
               ))}
             </div>
 
+            {timedError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {timedError}
+              </div>
+            )}
+
             <div className="flex gap-2">
               <button type="button" onClick={() => setTimedTarget(null)} className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold">
                 {t("cancel")}
               </button>
               <button
                 type="button"
-                disabled={!timedMinutes || Number(timedMinutes) < 1}
+                disabled={timedBusy}
                 onClick={handleConfirmTimedStart}
-                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold"
+                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
               >
+                {timedBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t("confirm")}
               </button>
             </div>
@@ -448,17 +493,19 @@ export function FloorPage({
             <div className="space-y-1.5 max-h-60 overflow-y-auto text-xs">
               <button
                 type="button"
+                disabled={custBusy}
                 onClick={() => handleStartWithCustomerChoice(null)}
-                className="w-full text-start px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold"
+                className="w-full text-start px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/30 text-emerald-300 font-bold"
               >
-                Guest / Walk-in
+                {t("guestWalkIn")}
               </button>
               {matchedCustomers.map((c) => (
                 <button
                   key={c.id}
                   type="button"
+                  disabled={custBusy}
                   onClick={() => handleStartWithCustomerChoice(c.id)}
-                  className="w-full flex justify-between px-3 py-2 rounded-xl bg-[#0b0f19] hover:bg-slate-800 border border-slate-800 text-slate-200"
+                  className="w-full flex justify-between px-3 py-2 rounded-xl bg-[#0b0f19] hover:bg-slate-800 disabled:opacity-50 border border-slate-800 text-slate-200"
                 >
                   <span className="font-bold">{c.name}</span>
                   <span className="text-slate-400">{c.phone || "—"}</span>
