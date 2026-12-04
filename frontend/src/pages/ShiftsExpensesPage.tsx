@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Printer, Receipt, RefreshCw, Wallet } from "lucide-react";
+import { Loader2, Printer, Receipt, RefreshCw, Wallet } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { Expense, Lang, Shift } from "../types";
@@ -20,6 +20,7 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
   const [category, setCategory] = useState("supplies");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
+  const [expenseBusy, setExpenseBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -56,17 +57,33 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
 
   const handleAddExpense = async (e: FormEvent) => {
     e.preventDefault();
+    if (!category.trim()) {
+      setError(lang === "ar" ? "يرجى إدخال البند" : "Please enter a category");
+      return;
+    }
+    const amt = Number(amount);
+    if (!amount.trim() || !Number.isFinite(amt) || amt <= 0) {
+      setError(lang === "ar" ? "يرجى إدخال مبلغ صحيح أكبر من صفر" : "Please enter a valid amount greater than 0");
+      return;
+    }
+    if (description.trim().length < 2) {
+      setError(lang === "ar" ? "يرجى إدخال وصف المصروف (حرفين على الأقل)" : "Please enter a description (at least 2 characters)");
+      return;
+    }
     setError(null);
+    setExpenseBusy(true);
     try {
       await apiFetch("/api/v1/expenses", {
         method: "POST",
-        body: JSON.stringify({ category, amount, description }),
+        body: JSON.stringify({ category: category.trim(), amount: amt.toFixed(2), description: description.trim() }),
       });
       setAmount("");
       setDescription("");
       await loadAll();
     } catch (err) {
       setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+    } finally {
+      setExpenseBusy(false);
     }
   };
 
@@ -177,7 +194,7 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
                     <span>
                       {t("openingFloat")} {formatMoney(currentShift.cash_breakdown.opening_float, currency, lang)} + {t("cash")} {formatMoney(currentShift.cash_breakdown.cash_sales, currency, lang)}
                     </span>
-                    <span>Auto-refreshes every 30s</span>
+                    <span>{t("autoRefreshHint")}</span>
                   </div>
                 </>
               ) : (
@@ -197,35 +214,46 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
             <Receipt className="w-5 h-5 text-amber-400" />
             {t("addExpense")}
           </h3>
-          {error && <div className="p-2.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs">{error}</div>}
-          <form onSubmit={handleAddExpense} className="space-y-3">
+          {error && <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">{error}</div>}
+          <form noValidate onSubmit={handleAddExpense} className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <input
-                required
                 placeholder={t("category")}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  if (error) setError(null);
+                }}
                 className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
               />
               <input
                 type="number"
                 step="0.01"
                 min="0.01"
-                required
                 placeholder={t("amount")}
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (error) setError(null);
+                }}
                 className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
               />
             </div>
             <input
-              required
               placeholder={t("description")}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (error) setError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
+            <button
+              type="submit"
+              disabled={expenseBusy}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2"
+            >
+              {expenseBusy && <Loader2 className="w-4 h-4 animate-spin" />}
               {t("addExpense")}
             </button>
           </form>
@@ -238,13 +266,13 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
         <table className="w-full text-xs text-start">
           <thead className="text-slate-400 border-b border-slate-800">
             <tr>
-              <th className="py-2 text-start">Cashier</th>
-              <th className="py-2 text-start">Opened</th>
+              <th className="py-2 text-start">{t("colCashier")}</th>
+              <th className="py-2 text-start">{t("colOpened")}</th>
               <th className="py-2 text-start">{t("openingFloat")}</th>
               <th className="py-2 text-start">{t("expectedCash")}</th>
               <th className="py-2 text-start">{t("actualCash")}</th>
               <th className="py-2 text-start">{t("variance")}</th>
-              <th className="py-2 text-start">Status</th>
+              <th className="py-2 text-start">{t("colStatus")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
@@ -260,7 +288,7 @@ export function ShiftsExpensesPage({ currency, lang, onOpenShiftModal }: ShiftsE
                   <td className={`py-2.5 font-bold ${v < 0 ? "text-rose-400" : v > 0 ? "text-emerald-400" : "text-slate-300"}`}>
                     {sh.variance !== null ? formatMoney(sh.variance, currency, lang) : "—"}
                   </td>
-                  <td className="py-2.5">{sh.status}</td>
+                  <td className="py-2.5">{sh.status === "open" ? t("statusOpen") : t("statusClosed")}</td>
                 </tr>
               );
             })}

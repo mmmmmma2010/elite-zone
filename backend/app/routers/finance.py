@@ -1,5 +1,6 @@
 """Shift expenses, treasury cashflow ledger, and customer accounts (archive/restore + credit/debt)."""
 
+import re
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
@@ -22,6 +23,7 @@ from app.schemas.finance import (
     CustomerOut,
     CustomerPaymentRequest,
     CustomerTransactionOut,
+    CustomerUpdate,
     ExpenseCreate,
     ExpenseOut,
     FinanceBalanceOut,
@@ -30,10 +32,25 @@ from app.schemas.finance import (
 )
 from app.security import effective_tenant_id, get_current_user, require_permission
 from app.services.audit import api_error, write_audit_log
-from app.services.billing import quantize_money
+from app.services.billing import ensure_utc, quantize_money
 from app.services.shifts import require_open_shift
 
 router = APIRouter(prefix="/api/v1", tags=["finance"])
+
+
+def _validate_and_normalize_phone(phone: str | None) -> str | None:
+    if phone is None or not phone.strip():
+        return None
+    raw = phone.strip()
+    cleaned = raw.replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
+    if not re.fullmatch(r"\+?\d{7,15}", cleaned):
+        raise api_error(
+            422,
+            "INVALID_PHONE",
+            "رقم الهاتف غير صحيح (يجب أن يحتوي على 7 إلى 15 رقماً فقط)",
+            "Invalid phone number (must contain 7 to 15 digits only)",
+        )
+    return raw
 
 
 @router.get("/expenses", response_model=list[ExpenseOut])
@@ -117,24 +134,24 @@ def list_finance_transactions(
     db: Session = Depends(get_db),
 ) -> list[FinanceTransactionOut]:
     tid = effective_tenant_id(user)
+    start_dt = datetime.combine(from_date, time.min, tzinfo=timezone.utc) if from_date else None
+    end_dt = datetime.combine(to_date, time.max, tzinfo=timezone.utc) if to_date else None
+
     stmt = (
         select(FinanceTransaction)
         .options(selectinload(FinanceTransaction.employee))
         .where(FinanceTransaction.tenant_id == tid)
-        .order_by(FinanceTransaction.created_at.desc())
-        .limit(200)
     )
     if employee_id:
         stmt = stmt.where(FinanceTransaction.employee_id == employee_id)
     if tx_type:
         stmt = stmt.where(FinanceTransaction.tx_type == tx_type)
-    if from_date:
-        stmt = stmt.where(FinanceTransaction.created_at >= datetime.combine(from_date, time.min, tzinfo=timezone.utc))
-    if to_date:
-        stmt = stmt.where(FinanceTransaction.created_at <= datetime.combine(to_date, time.max, tzinfo=timezone.utc))
+    if start_dt:
+        stmt = stmt.where(FinanceTransaction.created_at >= start_dt)
+    if end_dt:
+        stmt = stmt.where(FinanceTransaction.created_at <= end_dt)
 
-    rows = db.scalars(stmt).all()
-    return [
+    combined: list[FinanceTransactionOut] = [
         FinanceTransactionOut(
             id=r.id,
             shift_id=r.shift_id,
@@ -146,8 +163,67 @@ def list_finance_transactions(
             description=r.description,
             created_at=r.created_at,
         )
-        for r in rows
+        for r in db.scalars(stmt).all()
     ]
+
+    if tx_type in (None, "INCOME"):
+        inv_stmt = (
+            select(Invoice)
+            .options(selectinload(Invoice.cashier))
+            .where(Invoice.tenant_id == tid, Invoice.status == "COMPLETED", Invoice.total > Decimal("0.00"))
+        )
+        if employee_id:
+            inv_stmt = inv_stmt.where(Invoice.cashier_id == employee_id)
+        if start_dt:
+            inv_stmt = inv_stmt.where(Invoice.created_at >= start_dt)
+        if end_dt:
+            inv_stmt = inv_stmt.where(Invoice.created_at <= end_dt)
+        for inv in db.scalars(inv_stmt).all():
+            combined.append(
+                FinanceTransactionOut(
+                    id=f"inv-{inv.id}",
+                    shift_id=inv.shift_id,
+                    employee_id=inv.cashier_id,
+                    employee_name=inv.cashier.name if inv.cashier else "",
+                    tx_type="INCOME",
+                    category="gaming_session" if inv.invoice_type == "GAMING_SESSION" else "cafeteria",
+                    amount=inv.total,
+                    description=inv.invoice_number,
+                    created_at=inv.created_at,
+                )
+            )
+
+    if tx_type in (None, "EXPENSE"):
+        exp_stmt = select(Expense).where(Expense.tenant_id == tid)
+        if employee_id:
+            exp_stmt = exp_stmt.where(Expense.created_by == employee_id)
+        if start_dt:
+            exp_stmt = exp_stmt.where(Expense.created_at >= start_dt)
+        if end_dt:
+            exp_stmt = exp_stmt.where(Expense.created_at <= end_dt)
+        exp_rows = db.scalars(exp_stmt).all()
+        if exp_rows:
+            user_names = {
+                u.id: u.name
+                for u in db.scalars(select(User).where(User.tenant_id == tid)).all()
+            }
+            for ex in exp_rows:
+                combined.append(
+                    FinanceTransactionOut(
+                        id=f"exp-{ex.id}",
+                        shift_id=ex.shift_id,
+                        employee_id=ex.created_by,
+                        employee_name=user_names.get(ex.created_by, ""),
+                        tx_type="EXPENSE",
+                        category=ex.category,
+                        amount=ex.amount,
+                        description=ex.description,
+                        created_at=ex.created_at,
+                    )
+                )
+
+    combined.sort(key=lambda item: ensure_utc(item.created_at) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    return combined[:200]
 
 
 @router.post("/finance/transactions", response_model=FinanceTransactionOut, status_code=201)
@@ -198,21 +274,32 @@ def create_finance_transaction(
 
 @router.get("/finance/balance", response_model=FinanceBalanceOut)
 def get_finance_balance(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
     user: User = Depends(require_permission("finance")),
     db: Session = Depends(get_db),
 ) -> FinanceBalanceOut:
     tid = effective_tenant_id(user)
-    invoices_total = sum(
-        (Decimal(i.total) for i in db.scalars(select(Invoice).where(Invoice.tenant_id == tid, Invoice.status == "COMPLETED")).all()),
-        Decimal("0.00"),
-    )
-    txs = db.scalars(select(FinanceTransaction).where(FinanceTransaction.tenant_id == tid)).all()
+    start_dt = datetime.combine(from_date, time.min, tzinfo=timezone.utc) if from_date else None
+    end_dt = datetime.combine(to_date, time.max, tzinfo=timezone.utc) if to_date else None
+
+    inv_stmt = select(Invoice).where(Invoice.tenant_id == tid, Invoice.status == "COMPLETED")
+    tx_stmt = select(FinanceTransaction).where(FinanceTransaction.tenant_id == tid)
+    exp_stmt = select(Expense).where(Expense.tenant_id == tid)
+    if start_dt:
+        inv_stmt = inv_stmt.where(Invoice.created_at >= start_dt)
+        tx_stmt = tx_stmt.where(FinanceTransaction.created_at >= start_dt)
+        exp_stmt = exp_stmt.where(Expense.created_at >= start_dt)
+    if end_dt:
+        inv_stmt = inv_stmt.where(Invoice.created_at <= end_dt)
+        tx_stmt = tx_stmt.where(FinanceTransaction.created_at <= end_dt)
+        exp_stmt = exp_stmt.where(Expense.created_at <= end_dt)
+
+    invoices_total = sum((Decimal(i.total) for i in db.scalars(inv_stmt).all()), Decimal("0.00"))
+    txs = db.scalars(tx_stmt).all()
     manual_income = sum((Decimal(t.amount) for t in txs if t.tx_type == "INCOME"), Decimal("0.00"))
     manual_expenses = sum((Decimal(t.amount) for t in txs if t.tx_type == "EXPENSE"), Decimal("0.00"))
-    shift_expenses = sum(
-        (Decimal(e.amount) for e in db.scalars(select(Expense).where(Expense.tenant_id == tid)).all()),
-        Decimal("0.00"),
-    )
+    shift_expenses = sum((Decimal(e.amount) for e in db.scalars(exp_stmt).all()), Decimal("0.00"))
     total_income = quantize_money(invoices_total + manual_income)
     total_expenses = quantize_money(manual_expenses + shift_expenses)
     return FinanceBalanceOut(
@@ -243,16 +330,70 @@ def create_customer(
     db: Session = Depends(get_db),
 ) -> CustomerOut:
     tid = effective_tenant_id(user)
+    clean_name = payload.name.strip()
+    if len(clean_name) < 2:
+        raise api_error(
+            422,
+            "INVALID_CUSTOMER_NAME",
+            "يجب إدخال اسم العميل (حرفين على الأقل)",
+            "Customer name must be at least 2 characters",
+        )
+    normalized_phone = _validate_and_normalize_phone(payload.phone)
     customer = Customer(
         tenant_id=tid,
-        name=payload.name.strip(),
-        phone=payload.phone.strip() if payload.phone else None,
-        notes=payload.notes.strip() if payload.notes else None,
+        name=clean_name,
+        phone=normalized_phone,
+        notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
     )
     db.add(customer)
     db.commit()
     db.refresh(customer)
     return CustomerOut.model_validate(customer)
+
+
+@router.patch("/customers/{customer_id}", response_model=CustomerOut)
+def update_customer(
+    customer_id: str,
+    payload: CustomerUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CustomerOut:
+    tid = effective_tenant_id(user)
+    cust = db.scalar(select(Customer).where(Customer.id == customer_id, Customer.tenant_id == tid))
+    if not cust:
+        raise api_error(404, "CUSTOMER_NOT_FOUND", "العميل غير موجود", "Customer not found")
+
+    changes: dict = {}
+    if payload.name is not None:
+        clean_name = payload.name.strip()
+        if len(clean_name) < 2:
+            raise api_error(
+                422,
+                "INVALID_CUSTOMER_NAME",
+                "يجب إدخال اسم العميل (حرفين على الأقل)",
+                "Customer name must be at least 2 characters",
+            )
+        cust.name = clean_name
+        changes["name"] = clean_name
+    if payload.phone is not None:
+        cust.phone = _validate_and_normalize_phone(payload.phone)
+        changes["phone"] = cust.phone
+    if payload.notes is not None:
+        cust.notes = payload.notes.strip() or None
+        changes["notes"] = cust.notes
+
+    write_audit_log(
+        db,
+        tenant_id=tid,
+        actor_id=user.id,
+        action="customer_updated",
+        entity_type="customer",
+        entity_id=cust.id,
+        payload=changes,
+    )
+    db.commit()
+    db.refresh(cust)
+    return CustomerOut.model_validate(cust)
 
 
 @router.post("/customers/{customer_id}/archive", response_model=CustomerOut)

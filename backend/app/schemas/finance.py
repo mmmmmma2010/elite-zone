@@ -95,7 +95,13 @@ class FinanceBalanceOut(BaseModel):
 
 
 class CustomerCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+    phone: str | None = Field(default=None, max_length=32)
+    notes: str | None = None
+
+
+class CustomerUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
     notes: str | None = None
 

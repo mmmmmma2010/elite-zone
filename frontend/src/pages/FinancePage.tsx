@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Activity, ArrowDownCircle, ArrowUpCircle, Banknote, Plus, Wallet, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Activity, ArrowDownCircle, ArrowUpCircle, Banknote, Loader2, Plus, Wallet, X } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import { getT } from "../i18n/translations";
 import type { FinanceBalance, FinanceTransaction, Lang } from "../types";
@@ -26,7 +26,10 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   const loadFinance = useCallback(async () => {
     try {
@@ -41,15 +44,15 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
       }
       const query = qs.toString() ? `?${qs.toString()}` : "";
       const [bal, txs] = await Promise.all([
-        apiFetch<FinanceBalance>("/api/v1/finance/balance"),
+        apiFetch<FinanceBalance>(`/api/v1/finance/balance${query}`),
         apiFetch<FinanceTransaction[]>(`/api/v1/finance/transactions${query}`),
       ]);
       setBalance(bal);
       setTransactions(txs);
     } catch (err) {
-      setError(err instanceof ApiError ? err.localized(lang) : "Failed to load finance data");
+      setError(err instanceof ApiError ? err.localized(langRef.current) : "Failed to load finance data");
     }
-  }, [lang, dateFilter, fromDate, toDate]);
+  }, [dateFilter, fromDate, toDate]);
 
   useEffect(() => {
     loadFinance();
@@ -73,16 +76,29 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (!category.trim()) {
+      setModalError(lang === "ar" ? "يرجى إدخال البند" : "Please enter a category");
+      return;
+    }
+    const amt = Number(amount);
+    if (!amount.trim() || !Number.isFinite(amt) || amt <= 0) {
+      setModalError(lang === "ar" ? "يرجى إدخال مبلغ صحيح أكبر من صفر" : "Please enter a valid amount greater than 0");
+      return;
+    }
+    if (description.trim().length < 2) {
+      setModalError(lang === "ar" ? "يرجى إدخال وصف العملية (حرفين على الأقل)" : "Please enter a description (at least 2 characters)");
+      return;
+    }
+    setModalError(null);
     setSubmitting(true);
     try {
       await apiFetch("/api/v1/finance/transactions", {
         method: "POST",
         body: JSON.stringify({
           tx_type: txType,
-          category,
-          amount,
-          description,
+          category: category.trim(),
+          amount: amt.toFixed(2),
+          description: description.trim(),
         }),
       });
       setAmount("");
@@ -90,10 +106,19 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
       setModalOpen(false);
       await loadFinance();
     } catch (err) {
-      setError(err instanceof ApiError ? err.localized(lang) : "Failed");
+      setModalError(err instanceof ApiError ? err.localized(lang) : "Failed");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const formatCategory = (cat: string) => {
+    if (cat === "gaming_session") return t("catGamingSession");
+    if (cat === "cafeteria") return t("catCafeteria");
+    if (cat === "supplies") return t("catSupplies");
+    if (cat === "cleaning") return t("catCleaning");
+    if (cat === "general") return t("catGeneral");
+    return cat;
   };
 
   return (
@@ -105,7 +130,10 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
         </h2>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            setModalError(null);
+            setModalOpen(true);
+          }}
           className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
@@ -184,9 +212,9 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
               onChange={(e) => setDateFilter(e.target.value as "ALL" | "TODAY" | "CUSTOM")}
               className="bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-1.5 text-slate-200"
             >
-              <option value="ALL">All time</option>
-              <option value="TODAY">Today</option>
-              <option value="CUSTOM">Custom period</option>
+              <option value="ALL">{t("allTime")}</option>
+              <option value="TODAY">{t("today")}</option>
+              <option value="CUSTOM">{t("customPeriod")}</option>
             </select>
             {dateFilter === "CUSTOM" && (
               <>
@@ -223,12 +251,12 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
           <table className="w-full text-xs text-start">
             <thead className="text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="py-2 text-start">Type</th>
+                <th className="py-2 text-start">{t("colType")}</th>
                 <th className="py-2 text-start">{t("category")}</th>
                 <th className="py-2 text-start">{t("description")}</th>
-                <th className="py-2 text-start">Employee</th>
+                <th className="py-2 text-start">{t("colEmployee")}</th>
                 <th className="py-2 text-start">{t("amount")}</th>
-                <th className="py-2 text-start">Date</th>
+                <th className="py-2 text-start">{t("colDate")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
@@ -245,7 +273,7 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
                       {tx.tx_type === "INCOME" ? t("incomeLabel") : t("expenseLabel")}
                     </span>
                   </td>
-                  <td className="py-2.5 text-slate-300 font-semibold">{tx.category}</td>
+                  <td className="py-2.5 text-slate-300 font-semibold">{formatCategory(tx.category)}</td>
                   <td className="py-2.5 text-slate-200">{tx.description}</td>
                   <td className="py-2.5 text-slate-400">{tx.employee_name}</td>
                   <td
@@ -274,13 +302,25 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
       {/* New Transaction Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleCreate} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
+          <form noValidate onSubmit={handleCreate} className="w-full max-w-md bg-[#131a2a] border border-slate-700 rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-white">{lang === "ar" ? "عملية جديدة" : "New transaction"}</h3>
-              <button type="button" onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalOpen(false);
+                  setModalError(null);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {modalError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -306,39 +346,53 @@ export function FinancePage({ currency, lang }: FinancePageProps) {
               </button>
             </div>
             <input
-              required
               placeholder={t("category")}
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                if (modalError) setModalError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
             <input
               type="number"
               step="0.01"
               min="0.01"
-              required
               placeholder={`${t("amount")} (${currency})`}
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                if (modalError) setModalError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
             <textarea
-              required
               rows={2}
               placeholder={t("description")}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (modalError) setModalError(null);
+              }}
               className="w-full bg-[#0b0f19] border border-slate-700 rounded-xl px-3 py-2 text-sm"
             />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setModalOpen(false)} className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalOpen(false);
+                  setModalError(null);
+                }}
+                className="flex-1 py-2 rounded-xl bg-slate-800 text-xs font-bold"
+              >
                 {t("cancel")}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs"
+                className="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
               >
+                {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 {t("confirm")}
               </button>
             </div>

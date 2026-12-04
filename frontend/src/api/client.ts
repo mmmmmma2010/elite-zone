@@ -45,7 +45,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     let msgEn = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      if (data?.detail && typeof data.detail === "object") {
+      if (Array.isArray(data?.detail) && data.detail.length > 0) {
+        const first = data.detail[0];
+        const raw = typeof first?.msg === "string" ? first.msg : "";
+        const cleaned = raw.replace(/^Value error,\s*/i, "").trim();
+        if (cleaned) {
+          msgAr = cleaned;
+          msgEn = cleaned;
+        }
+      } else if (data?.detail && typeof data.detail === "object") {
         code = data.detail.code ?? code;
         msgAr = data.detail.message_ar ?? msgAr;
         msgEn = data.detail.message_en ?? msgEn;
