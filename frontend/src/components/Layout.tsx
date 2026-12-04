@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -114,6 +114,25 @@ export function Layout({
   const t = getT(lang);
   const navItems = getVisibleNavItems(user, lang);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUserMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [userMenuOpen]);
 
   const groups: Array<{ id: NavGroup; heading: string }> = [
     { id: "operations", heading: t("navGroupOperations") },
@@ -212,7 +231,7 @@ export function Layout({
       <div className="flex-1 flex flex-col min-w-0">
         {impersonating && (
           <div className="bg-amber-500/20 border-b border-amber-500/40 px-4 py-2 flex items-center justify-between text-xs text-amber-200 animate-banner-slide">
-            <span className="font-bold">Impersonating Tenant: {tenant.name}</span>
+            <span className="font-bold">{t("impersonatingBanner")} {tenant.name}</span>
             <button
               onClick={onExitImpersonation}
               className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold"
@@ -222,7 +241,7 @@ export function Layout({
           </div>
         )}
 
-        <header className="h-16 bg-[#111726]/80 backdrop-blur border-b border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-2">
+        <header className="relative z-40 h-16 bg-[#111726]/80 backdrop-blur border-b border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <button
               onClick={onOpenShiftModal}
@@ -325,9 +344,11 @@ export function Layout({
             )}
 
             {/* User Menu */}
-            <div className="relative">
+            <div ref={userMenuRef} className="relative">
               <button
                 type="button"
+                aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
                 onClick={() => setUserMenuOpen((prev) => !prev)}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700"
               >
@@ -335,7 +356,7 @@ export function Layout({
                 <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${userMenuOpen ? "rotate-180" : ""}`} />
               </button>
               {userMenuOpen && (
-                <div className="animate-dropdown-in absolute end-0 mt-2 w-44 rounded-xl bg-[#131a2a] border border-slate-700 shadow-xl p-1.5 z-40 text-xs">
+                <div role="menu" className="animate-dropdown-in absolute end-0 mt-2 w-44 rounded-xl bg-[#131a2a] border border-slate-700 shadow-xl p-1.5 z-50 text-xs">
                   <div className="px-2.5 py-1.5 border-b border-slate-800 text-slate-400">
                     <div className="font-bold text-white truncate">{user.name}</div>
                     <div className="text-[10px] text-cyan-400">{t(user.role)}</div>
@@ -357,7 +378,7 @@ export function Layout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 overflow-y-auto">{children}</main>
+        <main className="relative z-0 flex-1 p-4 lg:p-6 overflow-y-auto">{children}</main>
       </div>
     </div>
   );
